@@ -18,7 +18,7 @@ function scheduleUpdate(){
  updateTimer=setTimeout(()=>{updateTimer=null;persist();render()},200);
 }
 function flushUpdate(){if(updateTimer!==null){clearTimeout(updateTimer);updateTimer=null}persist();render()}
-let recordDirectory=null,reportBusy=false,recordSaving=false;
+let recordDirectory=null,reportBusy=false,recordSaving=false,workspaceId=crypto.randomUUID();
 $("recordFolder").onclick=async()=>{
  if(!window.showDirectoryPicker){$("recordLocation").textContent="此瀏覽器不支援資料夾選擇；請開啟瀏覽器下載前詢問位置。";return}
  try{recordDirectory=await window.showDirectoryPicker({id:"daphne-recordings",mode:"readwrite",startIn:"videos"});$("recordLocation").textContent="本次頁面錄影資料夾："+recordDirectory.name}catch(e){if(e.name!=="AbortError")$("recordLocation").textContent="無法選擇資料夾；可使用下載功能。"}
@@ -39,18 +39,18 @@ $("recordOpt").onchange=()=>{try{localStorage.setItem("daphne-test-record-opt",$
 
 function locked(){return !!(mode||pending||stream||busy||queue.length||recorder.job||reportBusy||recordSaving)}
 function updateButtons(){for(const id of ["reset","saveClear","archiveLoad","archiveDelete","report","export","capture","replay"])$(id).disabled=locked();$("stop").disabled=!mode&&!pending&&!stream&&!recorder.job;$("newRun").disabled=!!pending||busy||queue.length>0||reportBusy||recordSaving}
-function snapshot(){return {schema:"daphne-chest-v045",version:build,events:serial(),run:runNumber,map:tracker.map}}
+function snapshot(){return {schema:"daphne-chest-v045",version:build,workspaceId,events:serial(),run:runNumber,map:tracker.map}}
 function downloadJSON(data,name){const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 function clearWorking(){
  if(updateTimer!==null){clearTimeout(updateTimer);updateTimer=null}
- tracker.events=[];tracker.current=null;tracker.message=null;tracker.seq=0;tracker.messageSeq=0;tracker.lastAt=0;tracker.lastReward=-Infinity;tracker.trapAt=-Infinity;tracker.trapOn=false;tracker.pendingGap=false;runNumber=1;tracker.run=runId();tracker.captureMode="unknown";session=null;localLog=[];pageCounts=Object.create(null);$("diag").textContent="";$("heartbeat").textContent="";$("captureStatus").textContent="尚未擷取";$("captureState").textContent="";$("reportStatus").textContent="";$("runFilter").value=runId();flushUpdate();$("runFilter").value=runId();render()
+ tracker.events=[];tracker.current=null;tracker.message=null;tracker.seq=0;tracker.messageSeq=0;tracker.lastAt=0;tracker.lastReward=-Infinity;tracker.trapAt=-Infinity;tracker.trapOn=false;tracker.pendingGap=false;runNumber=1;tracker.run=runId();tracker.captureMode="unknown";session=null;workspaceId=crypto.randomUUID();localLog=[];pageCounts=Object.create(null);$("diag").textContent="";$("heartbeat").textContent="";$("captureStatus").textContent="尚未擷取";$("captureState").textContent="";$("reportStatus").textContent="";$("runFilter").value=runId();flushUpdate();$("runFilter").value=runId();render()
 }
 function archives(){const raw=localStorage.getItem(ARCHIVEKEY);if(!raw)return [];const a=JSON.parse(raw);if(!Array.isArray(a))throw Error("invalid archive");return a}
 function refreshArchives(){try{const a=archives(),prev=$("archiveList").value;$("archiveList").replaceChildren(new Option("選擇紀錄",""),...a.map(x=>new Option(new Date(x.savedAt).toLocaleString()+"｜"+x.data.events.length+" 箱",x.id)));if(a.some(x=>x.id===prev))$("archiveList").value=prev;$("legacyExport").hidden=!localStorage.getItem(LEGACYKEY)}catch{$("archiveStatus").textContent="無法讀取本機歷史；原資料未刪除。"}}
 function selectedArchive(){return archives().find(x=>x.id===$("archiveList").value)}
 $("reset").onclick=()=>{if(locked()||!confirm("清空本次紀錄？已保存歷史及下載檔案不受影響。"))return;clearWorking();$("archiveStatus").textContent="本次紀錄已清空。"};
-$("saveClear").onclick=()=>{if(locked()||!tracker.events.length)return;try{const a=archives();const x={id:crypto.randomUUID(),savedAt:new Date().toISOString(),data:snapshot()};a.unshift(x);localStorage.setItem(ARCHIVEKEY,JSON.stringify(a));clearWorking();refreshArchives();$("archiveStatus").textContent="已保存至本機歷史並清空本次紀錄。"}catch{$("archiveStatus").textContent="保存失敗，本次紀錄仍保留；請匯出 JSON。"}};
-$("archiveLoad").onclick=()=>{if(locked())return;try{const x=selectedArchive();if(!x)return;if(tracker.events.length&&!confirm("載入歷史會取代尚未保存的本次紀錄，確定？"))return;clearWorking();tracker.events=x.data.events;runNumber=Math.max(1,Number(x.data.run)||1);tracker.run=runId();tracker.map=x.data.map||"未確認地圖";$("map").value=tracker.map;tracker.seq=Math.max(0,...tracker.events.map(e=>Number(e.id.slice(1))||0));tracker.messageSeq=Math.max(0,...tracker.events.flatMap(e=>e.messages.map(m=>Number(m.id.slice(1))||0)));$("runFilter").value="";render();$("archiveStatus").textContent="已載入選定的本機紀錄。"}catch{$("archiveStatus").textContent="載入失敗。"}};
+$("saveClear").onclick=()=>{if(locked())return;if(!tracker.events.length){$("archiveStatus").textContent="尚無可保存紀錄。";return}try{const a=archives();const x={id:crypto.randomUUID(),savedAt:new Date().toISOString(),data:snapshot()};a.unshift(x);localStorage.setItem(ARCHIVEKEY,JSON.stringify(a));clearWorking();refreshArchives();$("archiveStatus").textContent="已保存至本機歷史並清空本次紀錄。"}catch{$("archiveStatus").textContent="保存失敗，本次紀錄仍保留；請匯出 JSON。"}};
+$("archiveLoad").onclick=()=>{if(locked())return;try{const x=selectedArchive();if(!x)return;if(tracker.events.length&&!confirm("載入歷史會取代尚未保存的本次紀錄，確定？"))return;clearWorking();workspaceId=x.data.workspaceId||x.id;tracker.events=x.data.events;runNumber=Math.max(1,Number(x.data.run)||1);tracker.run=runId();tracker.map=x.data.map||"未確認地圖";$("map").value=tracker.map;tracker.seq=Math.max(0,...tracker.events.map(e=>Number(e.id.slice(1))||0));tracker.messageSeq=Math.max(0,...tracker.events.flatMap(e=>e.messages.map(m=>Number(m.id.slice(1))||0)));$("runFilter").value="";render();$("archiveStatus").textContent="已載入選定的本機紀錄。"}catch{$("archiveStatus").textContent="載入失敗。"}};
 $("archiveExport").onclick=()=>{try{const x=selectedArchive();if(x)downloadJSON(x.data,"daphne-"+x.id+".json")}catch{$("archiveStatus").textContent="匯出失敗。"}};
 $("archiveDelete").onclick=()=>{if(locked())return;try{const x=selectedArchive();if(x&&confirm("刪除這一筆已保存的本機歷史？")){localStorage.setItem(ARCHIVEKEY,JSON.stringify(archives().filter(a=>a.id!==x.id)));refreshArchives()}}catch{$("archiveStatus").textContent="刪除失敗。"}};
 $("legacyExport").onclick=()=>{try{const raw=localStorage.getItem(LEGACYKEY);if(raw)downloadJSON(JSON.parse(raw),"daphne-legacy.json")}catch{$("archiveStatus").textContent="舊版資料匯出失敗；原資料未刪除。"}};
@@ -147,7 +147,7 @@ function stop(reason="已停止"){
 }
 function allowCapture(surface,label){return surface==="window"&&titleTextOK(label)}
 $("capture").onclick=async()=>{
- if(mode||pending||recorder.job||busy||queue.length)return;
+ if(locked())return;
  stop();const token=epoch;let s=null,tmp=null,stage="picker";try{
  if(!navigator.mediaDevices?.getDisplayMedia)throw Error("unsupported");
  s=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:"window",frameRate:{ideal:30,max:30}},audio:false,monitorTypeSurfaces:"exclude",surfaceSwitching:"exclude"});
@@ -164,13 +164,13 @@ $("capture").onclick=async()=>{
 };
 $("stop").onclick=()=>{diag("capture_stopped","");stop()};
 $("preview").onchange=()=>video.classList.toggle("hidden-video",!$("preview").checked);
-$("newRun").onclick=()=>{if(!confirm("結束目前旅途紀錄，開始新旅途？"))return;tracker.nextRun("R"+String(++runNumber).padStart(3,"0"),$("map").value.trim()||"未確認地圖");$("runFilter").value="";diag("new_run","");persist();render();$("runFilter").value=runId();render()};
+$("newRun").onclick=()=>{if(pending||busy||queue.length||reportBusy||recordSaving)return;if(!confirm("結束目前旅途紀錄，開始新旅途？"))return;tracker.nextRun("R"+String(++runNumber).padStart(3,"0"),$("map").value.trim()||"未確認地圖");$("runFilter").value="";diag("new_run","");persist();render();$("runFilter").value=runId();render()};
 $("runFilter").onchange=render;
 $("map").onchange=()=>{if(mode||tracker.events.some(e=>e.run===runId())){$("map").value=tracker.map;alert("已有本旅途紀錄；更換地圖請先開始新旅途。");return}tracker.map=$("map").value.trim()||"未確認地圖";persist();render()};
 function enqueue(job){if(!job.snapshot||queue.length>=24){stats.dropped++;tracker.resolve(job.id,"",0);diag("ocr_drop","");return}queue.push(job);stats.queued++;processQueue()}
 function ocrVariant(source){const c=document.createElement("canvas");c.width=source.width;c.height=source.height;const x=c.getContext("2d",{willReadFrequently:true});x.drawImage(source,0,0);const d=x.getImageData(0,0,c.width,c.height);for(let i=0;i<d.data.length;i+=4){const p=d.data[i]<155?0:255;d.data[i]=d.data[i+1]=d.data[i+2]=p}x.putImageData(d,0,0);return c}
 async function processQueue(){if(busy||!queue.length)return;busy=true;const job=queue.shift();scheduleUpdate();try{if(!globalThis.Tesseract)throw Error("ocr_unavailable");if(!worker){$("ocrState").textContent="首次載入繁體 OCR 字庫…";worker=await Tesseract.createWorker("chi_tra+eng",1);await worker.setParameters({tessedit_pageseg_mode:"7"})}const r=await worker.recognize(job.snapshot);const conf=Math.max(0,Math.min(100,Math.round(r.data.confidence||0)));const second=await worker.recognize(ocrVariant(job.snapshot));const conf2=Math.max(0,Math.min(100,Math.round(second.data.confidence||0)));stats.ocr++;diag("ocr_completed","confidence_bucket="+Math.floor(Math.min(conf,conf2)/10)*10);tracker.resolve(job.id,r.data.text,conf,second.data.text,conf2)}catch{tracker.resolve(job.id,"",0);diag("ocr_failed","");if(worker){try{await worker.terminate()}catch{}worker=null}}finally{busy=false;$("ocrState").textContent=queue.length?"處理下一筆":"待新物品";scheduleUpdate();if(queue.length)setTimeout(processQueue,0)}}
-$("replay").onchange=async()=>{const file=$("replay").files[0];if(!file)return;if(!confirm("影片回放也會新增本機寶箱紀錄，是否開始新旅途？")){$("replay").value="";return}stop();tracker.nextRun("R"+String(++runNumber).padStart(3,"0"),$("map").value.trim()||"未確認地圖");const token=epoch;url=URL.createObjectURL(file);video.src=url;try{await video.play();await waitFrame(video,token);if(token!==epoch)return;mode="file";startSession();diag("replay_start","");$("captureStatus").textContent="離線影片回放（不列為實機資料）";render();pump()}catch{stop("影片無法讀取")}};
+$("replay").onchange=async()=>{const file=$("replay").files[0];if(!file||locked())return;if(!confirm("影片回放也會新增本機寶箱紀錄，是否開始新旅途？")){$("replay").value="";return}stop();tracker.nextRun("R"+String(++runNumber).padStart(3,"0"),$("map").value.trim()||"未確認地圖");const token=epoch;url=URL.createObjectURL(file);video.src=url;try{await video.play();await waitFrame(video,token);if(token!==epoch)return;mode="file";startSession();diag("replay_start","");$("captureStatus").textContent="離線影片回放（不列為實機資料）";render();pump()}catch{stop("影片無法讀取")}};
 video.addEventListener("ended",()=>{if(mode==="file")stop("離線影片結束")});
 
 $("export").onclick=()=>downloadJSON(snapshot(),"daphne-chests.json");
@@ -180,9 +180,9 @@ $("report").onclick=async()=>{
  const live=tracker.events.filter(e=>e.captureMode==="live"),p=C.pivot(live);
  const items=C.itemSummary(live).map(x=>({name:x.name,qty:x.qty,locations:x.locations}));
  const counts={chests:p.rows.length,items:Object.values(p.totals).reduce((a,b)=>a+b,0),unread:p.rows.reduce((a,b)=>a+b.unknown,0)};
- const data={version:build,counts,items,diagnostics:Object.fromEntries(Object.entries(pageCounts).filter(([k])=>/^[a-z_]{1,40}$/.test(k)))};
+ const data={version:build,sessionId:workspaceId,counts,items,diagnostics:Object.fromEntries(Object.entries(pageCounts).filter(([k])=>/^[a-z_]{1,40}$/.test(k)))};
  const fingerprint=JSON.stringify(data);if(fingerprint!==reportFingerprint){reportDraft={id:crypto.randomUUID(),...data};reportFingerprint=fingerprint}
- if(!confirm("傳送或匯出實機物品名稱、數量、地圖與匿名診斷計數？不含畫面、角色、原始 OCR 或憑證。"))return;
+ if(!confirm("傳送或匯出實機物品名稱、數量、地圖與本頁診斷計數（可能包含離線測試）？不含畫面、角色、原始 OCR 或憑證。"))return;
  const config=globalThis.DAPHNE_REPORT_URL||"";
  if(!config){downloadJSON(reportDraft,"daphne-report-"+reportDraft.id+".json");$("reportStatus").textContent="接收 API 尚未部署；已請求下載文字回報，未傳送。";return}
  reportBusy=true;updateButtons();
