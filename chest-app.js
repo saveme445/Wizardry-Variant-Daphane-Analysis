@@ -30,7 +30,7 @@ const recorder=new DaphneRecorder.LocalTestRecorder({
 });
 try{$("recordOpt").checked=localStorage.getItem("daphne-test-record-opt")==="yes"}catch{}
 $("recordOpt").onchange=()=>{try{localStorage.setItem("daphne-test-record-opt",$("recordOpt").checked?"yes":"no")}catch{};if(!$("recordOpt").checked&&recorder.job)recorder.stop("normal")};
-function updateButtons(){$("reset").disabled=!!mode||!!pending||!!stream||busy||queue.length>0||!!recorder.job;}
+function updateButtons(){$("reset").disabled=!!mode||!!pending||!!stream||busy||queue.length>0||!!recorder.job;$("capture").disabled=!!mode||!!pending||!!recorder.job||busy||queue.length>0;}
 $("reset").onclick=()=>{
  if(mode||pending||stream||busy||queue.length||recorder.job)return;
  if(!confirm("清除本機所有寶箱與旅途紀錄，重新從第 1 趟、第 1 箱開始？已下載錄影與 GitHub 診斷不會刪除。"))return;
@@ -131,16 +131,17 @@ function stop(reason="已停止"){
 }
 function allowCapture(surface,label){return surface==="window"&&titleTextOK(label)}
 $("capture").onclick=async()=>{
+ if(mode||pending||recorder.job||busy||queue.length)return;
  stop();const token=epoch;let s=null,tmp=null,stage="picker";try{
  if(!navigator.mediaDevices?.getDisplayMedia)throw Error("unsupported");
  s=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:"window",frameRate:{ideal:30,max:30}},audio:false,monitorTypeSurfaces:"exclude",surfaceSwitching:"exclude"});
  if(epoch!==token){s.getTracks().forEach(t=>t.stop());return}
- pending=s;const t=s.getVideoTracks()[0],surface=t.getSettings().displaySurface;diag("capture_surface",["window","monitor","browser"].includes(surface)?surface:"unknown");if(surface!=="window")throw Error("not_window");
+ pending=s;updateButtons();const t=s.getVideoTracks()[0],surface=t.getSettings().displaySurface;diag("capture_surface",["window","monitor","browser"].includes(surface)?surface:"unknown");if(surface!=="window")throw Error("not_window");
  stage="verify";let method=allowCapture(surface,t.label)?"track_title":null;
  if(!method){diag("capture_label",/^window:/i.test(t.label)?"opaque":"unverified");tmp=document.createElement("video");tmp.muted=true;tmp.playsInline=true;tmp.srcObject=s;await tmp.play();await waitFrame(tmp,token);let timer;try{method=await Promise.race([verifyVisual(tmp,token),new Promise((_,r)=>{timer=setTimeout(()=>r(Error("verify_timeout")),90000)})])}finally{clearTimeout(timer)}}
  if(epoch!==token){s.getTracks().forEach(t=>t.stop());return}if(!method)throw Error("visual_no_match");if(t.readyState!=="live")throw Error("no_frame");
  pending=null;stream=s;video.srcObject=s;await video.play();await waitFrame(video,token);if(epoch!==token)return;
- if(tracker.events.some(e=>e.run===runId()&&e.captureMode==="file")){tracker.nextRun("R"+String(++runNumber).padStart(3,"0"),$("map").value.trim()||"未確認地圖")}tracker.map=$("map").value.trim()||"未確認地圖";mode="live";startSession();diag("capture_verified",method);if($("recordOpt").checked)recorder.start(s,{session:sid,build,base:session.base,run:runId()});
+ if(tracker.events.some(e=>e.run===runId()&&e.captureMode==="file")){tracker.nextRun("R"+String(++runNumber).padStart(3,"0"),$("map").value.trim()||"未確認地圖")}tracker.map=$("map").value.trim()||"未確認地圖";mode="live";recordingInfo=null;startSession();diag("capture_verified",method);if($("recordOpt").checked)recorder.start(s,{session:sid,build,base:session.base,run:runId()});
  t.onended=()=>{if(stream===s){diag("capture_ended","");stop("擷取中斷")}};t.onmute=()=>{if(stream===s){diag("capture_muted","");tracker.stop(tracker.lastAt);$("captureStatus").textContent="視窗暫時不可用"}};t.onunmute=()=>{if(stream===s){diag("capture_unmuted","");$("captureStatus").textContent="遊戲視窗恢復"}};
  $("captureStatus").textContent="已鎖定遊戲視窗，自動記錄寶箱";render();pump();
  }catch(e){if(s)s.getTracks().forEach(t=>t.stop());if(epoch===token){const codes=["unsupported","not_window","visual_no_match","ocr_unavailable","verify_timeout","no_frame","cancelled"];const code=codes.includes(e.message)?e.message:stage==="picker"?(["NotAllowedError","NotReadableError","AbortError"].includes(e.name)?e.name:"picker_error"):"verification_error";diag("capture_rejected",code);stop("擷取未開始："+code+"。匿名視窗請保持遊戲標題列可見。")}}finally{if(tmp)tmp.srcObject=null}
