@@ -53,7 +53,7 @@ function longReview(a,x,y,s){
 function wrappedGeometry(a,x,y){
  const candidates=new Map();for(let n=12;n<=24;n++)for(const shift of [-1,0,1]){const q=x+170+(n-5)*19+shift,m=symbolScore(a,"times",q-15,y);if(m<SYMBOL_MIN)continue;
  for(let d=1;d<=6;d++){const end=q+d*10+5,b=bangScore(a,end,y);if(end<365||b<.94||bangScore(a,end+19,y)>=SYMBOL_MIN)continue;const k=n+":"+d,score=Math.min(m,b),old=candidates.get(k);if(!old||score>old.score)candidates.set(k,{score,parts:{nameX:x+57,nameW:n*19,qtyX:q,qtyW:d*10,digits:d,implicit:false,y,h:20,end:end+10}})}}
- if(candidates.size!==1)return null;return{wrapCandidate:true,parts:[...candidates.values()][0].parts,nameHint:null};
+ if(candidates.size!==1)return null;const p=[...candidates.values()][0].parts;return{wrapCandidate:true,parts:p,nameHint:null,qtyHint:quantity(a,p.qtyX,p.y,p.digits)?.qty??null};
 }
 function inspect(a){
  if(a.length!==W*H)return {kind:"other",score:-1};const {x,y,s}=align(a);if(s<PREFIX_MIN)return{kind:"other",score:s};
@@ -67,7 +67,7 @@ function inspect(a){
  if(!best){const review=longReview(a,x,y,s);return review?{...base,kind:"complete",...review}:{...base,kind:"partial",...(wrappedGeometry(a,x,y)||{})}};
  const name=nameMatch(a,x+57,y,best.n),parts={nameX:x+57,nameW:best.n*19,qtyX:best.q||0,qtyW:best.implicit?0:best.d*10,digits:best.implicit?0:best.d,implicit:best.implicit,y,h:20,end:best.end};
  if(name){const v=best.implicit?{qty:1,s:1}:quantity(a,best.q,y,best.d);if(v)return{...base,kind:"known",parts,known:{name:name.k,qty:v.qty,method:"game-template",confidence:Math.round(100*Math.min(s,name.s,best.score,v.s))}}}
- return{...base,kind:"complete",parts,nameHint:name?.k||null};
+ return{...base,kind:"complete",parts,nameHint:name?.k||null,qtyHint:best.implicit?1:quantity(a,best.q,y,best.d)?.qty??null};
 }
 // The game wraps the second full-width exclamation mark to the next line.
 // Only promote a pre-existing high-confidence review candidate with visual evidence.
