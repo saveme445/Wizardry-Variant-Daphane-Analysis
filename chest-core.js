@@ -50,7 +50,7 @@ function key(v){return v?v.name+"\u0000"+v.qty:""}
 class Tracker{
  constructor({onChange=()=>{},onOCR=()=>{},onLog=()=>{},run="R001",map="白堊狼穴 B3F"}={}){this.onChange=onChange;this.onOCR=onOCR;this.onLog=onLog;this.run=run;this.map=map;this.events=[];this.current=null;this.message=null;this.trapAt=-Infinity;this.trapOn=false;this.lastAt=0;this.lastReward=-Infinity;this.seq=0;this.messageSeq=0;this.pendingGap=false}
  emit(){this.onChange(this.events)}
- newChest(at){const e={id:"C"+String(++this.seq).padStart(3,"0"),run:this.run,map:this.map,source:at-this.trapAt<10000?"trap-confirmed":"unverified",captureMode:this.captureMode||"unknown",start:at,end:null,status:"open",messages:[]};this.current=e;this.events.push(e);this.message=null;this.onLog("chest_open",e.source);this.emit();return e}
+ newChest(at){const e={id:"C"+String(++this.seq).padStart(3,"0"),run:this.run,map:this.map,origin:"unknown",source:at-this.trapAt<10000?"trap-confirmed":"unverified",captureMode:this.captureMode||"unknown",start:at,end:null,status:"open",messages:[]};this.current=e;this.events.push(e);this.message=null;this.onLog("chest_open",e.source);this.emit();return e}
  newMessage(at){const m={id:"M"+String(++this.messageSeq),at,status:"partial",value:null,raw:null,best:null};this.message=m;this.current.messages.push(m);return m}
  finishMessage(){const m=this.message;if(!m)return;if(m.status==="partial"){m.status="unread";this.onLog("reward_unread","partial")}else if(m.status==="candidate"){m.status="ocr_pending";this.onOCR({id:m.id,at:m.at,snapshot:m.best?.snapshot});this.onLog("reward_queued","ocr")}m.best=null;this.message=null;this.emit()}
  close(at,reason="gap"){if(!this.current)return;this.finishMessage();this.current.end=at;this.current.status=reason==="gap"?"observed_end":"interrupted";this.onLog("chest_close",this.current.status);this.current=null;this.pendingGap=false;this.emit()}
@@ -83,7 +83,7 @@ class Tracker{
  }
  }else if(m.status==="partial"&&(!m.best||o.width>=m.best.width))m.best={mask:o.mask,width:o.width,snapshot:null};
  }
- resolve(id,text,confidence,secondText="",secondConfidence=0){const m=this.events.flatMap(e=>e.messages).find(x=>x.id===id);if(!m||m.status!=="ocr_pending")return;const v=parseReward(text,true);m.raw=String(text||"").slice(0,250);const second=parseReward(secondText,true);if(v&&second&&v.name===second.name&&v.qty===second.qty&&confidence>=75&&secondConfidence>=75){m.value={...v,confidence:Math.round(Math.min(confidence,secondConfidence))};m.status="recorded";this.onLog("reward_recorded","ocr")}else{m.status="unread";m.value=v?{...v,confidence:Math.round(confidence)}:null;this.onLog("reward_unread","ocr")}this.emit()}
+ resolve(id,text,confidence,secondText="",secondConfidence=0){const m=this.events.flatMap(e=>e.messages).find(x=>x.id===id);if(!m||m.status!=="ocr_pending")return;const v=parseReward(text,true);m.raw=String(text||"").slice(0,250);const second=parseReward(secondText,true);if(v&&second&&v.name===second.name&&v.qty===second.qty&&confidence>=80&&secondConfidence>=80){m.value={...v,confidence:Math.round(Math.min(confidence,secondConfidence))};m.status="recorded";this.onLog("reward_recorded","ocr")}else{m.status="unread";m.value=v?{...v,confidence:Math.round(confidence)}:null;this.onLog("reward_unread","ocr")}this.emit()}
  stop(at=this.lastAt){this.close(at,"stop")}
  nextRun(run,map){this.stop();this.run=run;this.map=map;this.trapAt=-Infinity;this.trapOn=false;this.lastReward=-Infinity}
 }
