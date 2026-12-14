@@ -3,7 +3,7 @@
 const C=DaphneChest,$=id=>document.getElementById(id),LEGACYKEY="daphne-chest-v04",ARCHIVEKEY="daphne-archives-v045",build=C.VERSION,video=$("video");
 let stream=null,pending=null,epoch=0,mode=null,url=null,handle=null,lastMedia=-1,lastProbe=0,lastFrame=0,lastUi=0,frameLayout=null,worker=null,busy=false,queue=[],session=null,runNumber=1;
 let boostUntil=0,lastCallback=0,lastBurst=0,lastBurstFrame=0,callbackCount=0,hiddenFrames=0,fallbackFrames=0,trackFPS=0;let stats={burstFrames:0,burstGaps:0,burstMaxGap:0,frames:0,gaps:0,maxgap:0,ms:0,trap:0,known:0,complete:0,partial:0,other:0,queued:0,dropped:0,ocr:0};
-let testCapture=null,testSessions=[];let localLog=[],pageCounts=Object.create(null);let updateTimer=null,recordingURL=null,recordingInfo=null;const sid=crypto.randomUUID().slice(0,8);
+let probeFrame=null,frameReader=null,processorTrack=null,processorGeneration=0,processorFirst=null,processorFrames=0,processorLast=0;let testCapture=null,testSessions=[];let localLog=[],pageCounts=Object.create(null);let updateTimer=null,recordingURL=null,recordingInfo=null;const sid=crypto.randomUUID().slice(0,8);
 function readLog(){return localLog}
 function diag(code,detail=""){pageCounts[code]=(pageCounts[code]||0)+1;const a=readLog();a.push({id:crypto.randomUUID(),session:sid,build,at:new Date().toISOString(),code,detail});localLog=a.slice(-500);$("diag").textContent=localLog.slice(-8).map(e=>e.at.slice(11,19)+" "+e.code+" "+e.detail).join("\n")}
 const UNKNOWN_MAP="未確認地圖";
@@ -40,7 +40,7 @@ function finishAutoReport(){if(!reportCapture)return;stageReport();reporter.flus
 function exitReport(){if(!$("autoReport").checked)return;stageReport();reporter.exit()}
 $("clearPendingReports").onclick=()=>{if(confirm("停止自動回報，並清除尚未送達的本機文字回報？已送達的資料不受影響。")){$("autoReport").checked=false;$("autoReport").onchange()}};
 reporter.rows();consentStatus();
-$("recordFolder").onclick=async()=>{
+$("recordFolder").onclick=async()=>{if(locked())return;
  if(!window.showDirectoryPicker){$("recordLocation").textContent="此瀏覽器不支援直接選擇資料夾；請在瀏覽器設定開啟下載前詢問保存位置。錄影仍可下載。";return}
  try{recordDirectory=await window.showDirectoryPicker({id:"daphne-recordings",mode:"readwrite",startIn:"videos"});$("recordLocation").textContent="本次頁面錄影資料夾："+recordDirectory.name}catch(e){if(e.name!=="AbortError")$("recordLocation").textContent="無法選擇資料夾；可使用下載功能。"}
 };
@@ -49,17 +49,17 @@ const recorder=new DaphneRecorder.LocalTestRecorder({
  onLog:diag,
  onFile:async(blob,info)=>{
   if(recordingURL)URL.revokeObjectURL(recordingURL);
-  recordingInfo=info;const matching=testSessions.find(x=>x.base===info.base);if(matching)matching.recording={...info};recordingURL=URL.createObjectURL(blob);
+  recordingInfo=info;const matching=testSessions.find(x=>x.base===info.base);if(matching){matching.recording={...info};(matching.recordings??=[]).push({...info})}recordingURL=URL.createObjectURL(blob);
   const a=$("recordDownload");a.href=recordingURL;a.download=info.filename;a.hidden=false;
   recordSaving=true;updateButtons();
-   try{if(recordDirectory){const file=await recordDirectory.getFileHandle(info.filename,{create:true});const out=await file.createWritable();try{await out.write(blob);await out.close()}catch(e){await out.abort().catch(()=>{});throw e}$("recordLocation").textContent="已保存："+recordDirectory.name+"/"+info.filename}else{a.click();$("recordLocation").textContent="已請求下載："+info.filename+"；位置依瀏覽器下載設定，亦可再次手動下載。"}}catch{$("recordLocation").textContent="指定資料夾保存失敗；請按下載本次錄影。"}finally{recordSaving=false;updateButtons()}
+   try{if(recordDirectory){const file=await recordDirectory.getFileHandle(info.filename,{create:true});const out=await file.createWritable();try{await out.write(blob);await out.close()}catch(e){await out.abort().catch(()=>{});throw e}$("recordLocation").textContent="已保存第 "+info.segment+" 段："+recordDirectory.name+"/"+info.filename;return true}else{a.click();$("recordLocation").textContent="已請求下載："+info.filename+"；亦可再次手動下載。";return true}}catch{$("recordLocation").textContent="指定資料夾保存失敗；請按下載最後一段錄影。";return false}finally{recordSaving=false;updateButtons()}
  }
 });
 try{$("recordOpt").checked=localStorage.getItem("daphne-test-record-opt")==="yes"}catch{}
 $("recordOpt").onchange=()=>{try{localStorage.setItem("daphne-test-record-opt",$("recordOpt").checked?"yes":"no")}catch{};if(!$("recordOpt").checked&&recorder.job)recorder.stop("normal")};
 
 function locked(){return !!(mode||pending||stream||busy||queue.length||recorder.job||recordSaving)}
-function updateButtons(){for(const id of ["reset","saveClear","archiveLoad","archiveDelete","export","capture","replay"])$(id).disabled=locked();$("stop").disabled=!mode&&!pending&&!stream&&!recorder.job;$("newRun").disabled=!!pending||busy||queue.length>0||recordSaving||!!tracker.current}
+function updateButtons(){for(const id of ["reset","saveClear","archiveLoad","archiveDelete","export","capture","replay"])$(id).disabled=locked();$("stop").disabled=!mode&&!pending&&!stream&&!recorder.job;$("recordFolder").disabled=locked();$("newRun").disabled=!!pending||busy||queue.length>0||recordSaving||!!tracker.current}
 function snapshot(){return {schema:"daphne-chest-v045",version:build,workspaceId,events:serial(),run:runNumber,map:tracker.map,mapSource:tracker.mapSource}}
 function testExport(){return {...snapshot(),validation:{schema:"daphne-live-validation-v1",exportedAt:new Date().toISOString(),browser:/Edg\//.test(navigator.userAgent)?"Edge":/Firefox\//.test(navigator.userAgent)?"Firefox":/Chrome\//.test(navigator.userAgent)?"Chrome":/Safari\//.test(navigator.userAgent)?"Safari":"Other",captures:testSessions.map(x=>({...x})),diagnosticCounts:{...pageCounts}}}}
 function downloadJSON(data,name){const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
@@ -106,7 +106,7 @@ function render(){
 }
 $("details").addEventListener("toggle",render);
 function summary(){if(!session||!stats.frames)return;const s=stats;diag("chest_summary","frames="+s.frames+" gaps="+s.gaps+" maxgap="+Math.min(999999,Math.round(s.maxgap))+" ms="+Math.min(999999,Math.round(s.ms))+" trap="+s.trap+" known="+s.known+" complete="+s.complete+" partial="+s.partial+" other="+s.other+" queued="+s.queued+" dropped="+s.dropped+" ocr="+s.ocr);diag("burst_summary","frames="+s.burstFrames+" gaps="+s.burstGaps+" maxgap="+Math.min(999999,Math.round(s.burstMaxGap)));diag("capture_health","callbacks="+callbackCount+" hidden="+hiddenFrames+" fallback="+fallbackFrames+" trackfps="+trackFPS)}
-function startSession(){session={at:new Date().toISOString(),startChest:tracker.events.length,base:Math.max(Date.now(),tracker.lastAt+1),perf:performance.now()};tracker.captureMode=mode;stats={burstFrames:0,burstGaps:0,burstMaxGap:0,frames:0,gaps:0,maxgap:0,ms:0,trap:0,known:0,complete:0,partial:0,other:0,queued:0,dropped:0,ocr:0};lastMedia=-1;lastProbe=0;lastFrame=0;frameLayout=null;boostUntil=0;lastCallback=0;lastBurst=0;lastBurstFrame=0;callbackCount=0;hiddenFrames=0;fallbackFrames=0;trackFPS=Math.round(stream?.getVideoTracks()[0]?.getSettings().frameRate||0);testCapture={base:session.base,startedAt:session.at,mode,width:video.videoWidth,height:video.videoHeight,trackFPS,firstEventIndex:session.startChest,recordingEnabled:mode==="live"&&$("recordOpt").checked};testSessions.push(testCapture);diag("session_start","");diag("capture_size",video.videoWidth+"x"+video.videoHeight)}
+function startSession(){session={at:new Date().toISOString(),startChest:tracker.events.length,base:Math.max(Date.now(),tracker.lastAt+1),perf:performance.now()};tracker.captureMode=mode;stats={burstFrames:0,burstGaps:0,burstMaxGap:0,frames:0,gaps:0,maxgap:0,ms:0,trap:0,known:0,complete:0,partial:0,other:0,queued:0,dropped:0,ocr:0};processorFrames=0;lastMedia=-1;lastProbe=0;lastFrame=0;frameLayout=null;boostUntil=0;lastCallback=0;lastBurst=0;lastBurstFrame=0;callbackCount=0;hiddenFrames=0;fallbackFrames=0;trackFPS=Math.round(stream?.getVideoTracks()[0]?.getSettings().frameRate||0);testCapture={base:session.base,startedAt:session.at,mode,width:video.videoWidth,height:video.videoHeight,trackFPS,firstEventIndex:session.startChest,framePath:"video-callback",recordingEnabled:mode==="live"&&$("recordOpt").checked};testSessions.push(testCapture);diag("session_start","");diag("capture_size",video.videoWidth+"x"+video.videoHeight)}
 function updateStatus(o){if($("heartbeat").closest("details").open)$("heartbeat").textContent=video.videoWidth+" × "+video.videoHeight+"｜"+stats.frames+" 張｜"+(o.kind==="trap"?"解除陷阱":o.kind==="known"||o.kind==="complete"?"完整物品訊息":o.kind==="partial"?"文字顯示中":"等待寶箱")+"｜"+(C.samplingInterval(performance.now(),boostUntil,!!tracker.current)===30?"高速擷取":"一般擷取")+"｜高速影格 "+stats.burstFrames+"｜處理 "+Math.round(stats.ms)+" ms（最大）";$("captureState").textContent=tracker.current?"箱 "+shortId(tracker.current.id)+" 開箱中":"等待下一個寶箱"}
 function frameCrop(v,x,y,w,h,scale=2){const c=document.createElement("canvas");c.width=Math.max(1,Math.round(v.videoWidth*w*scale));c.height=Math.max(1,Math.round(v.videoHeight*h*scale));c.getContext("2d").drawImage(v,v.videoWidth*x,v.videoHeight*y,v.videoWidth*w,v.videoHeight*h,0,0,c.width,c.height);return c}
 function titleTextOK(s){const x=String(s).normalize("NFKC").toLowerCase().replace(/[^a-z]/g,"");return /wizardryvariants?daphn[ea]/.test(x)||/wizardry[a-z]{0,18}daphne/.test(x)}
@@ -133,12 +133,15 @@ async function verifyVisual(v,token){
 const roi=document.createElement("canvas");roi.width=620;roi.height=46;const rc=roi.getContext("2d",{willReadFrequently:true});
 const trap=document.createElement("canvas");trap.width=102;trap.height=21;const tc=trap.getContext("2d",{willReadFrequently:true});
 function Y(y,m){return m===1?(y-29)/893:y/922}
-function drawRegion(ctx,x,y,w,h,m){const vw=video.videoWidth,vh=video.videoHeight;ctx.drawImage(video,x/1588*vw,Y(y,m)*vh,w/1588*vw,(Y(y+h,m)-Y(y,m))*vh,0,0,ctx.canvas.width,ctx.canvas.height)}
+function imageSource(){return probeFrame||video}
+function imageWidth(){return probeFrame?.displayWidth||video.videoWidth}
+function imageHeight(){return probeFrame?.displayHeight||video.videoHeight}
+function drawRegion(ctx,x,y,w,h,m){const vw=imageWidth(),vh=imageHeight();ctx.drawImage(imageSource(),x/1588*vw,Y(y,m)*vh,w/1588*vw,(Y(y+h,m)-Y(y,m))*vh,0,0,ctx.canvas.width,ctx.canvas.height)}
 function readReward(m){drawRegion(rc,590,737,620,46,m);return C.inspect(C.poolRGBA(rc.getImageData(0,0,620,46).data,620,46))}
-function snap(o,m){const x=590+2*o.x-4,y=737+2*o.y-5,w=Math.max(80,Math.min(610,2*o.width+16)),h=30;const c=document.createElement("canvas");c.width=w*3+24;c.height=h*3+24;const cx=c.getContext("2d",{willReadFrequently:true});cx.fillStyle="#fff";cx.fillRect(0,0,c.width,c.height);cx.drawImage(video,x/1588*video.videoWidth,Y(y,m)*video.videoHeight,w/1588*video.videoWidth,(Y(y+h,m)-Y(y,m))*video.videoHeight,12,12,w*3,h*3);const d=cx.getImageData(12,12,w*3,h*3);for(let i=0;i<d.data.length;i+=4){const g=.299*d.data[i]+.587*d.data[i+1]+.114*d.data[i+2],p=255-g;d.data[i]=d.data[i+1]=d.data[i+2]=p}cx.putImageData(d,12,12);return c}
-const visionCanvas=document.createElement("canvas");visionCanvas.width=400;visionCanvas.height=48;const vc=visionCanvas.getContext("2d",{willReadFrequently:true});
-function visionPart(gray,x,y,w,h){const src=document.createElement("canvas");src.width=w;src.height=h;const c=src.getContext("2d"),d=c.createImageData(w,h);for(let j=0;j<h;j++)for(let i=0;i<w;i++){const p=4*(j*w+i),v=255-gray[(y+j)*400+x+i];d.data[p]=d.data[p+1]=d.data[p+2]=v;d.data[p+3]=255}c.putImageData(d,0,0);const out=document.createElement("canvas");out.width=w*4+32;out.height=h*4+32;const ctx=out.getContext("2d",{willReadFrequently:true});ctx.fillStyle="#fff";ctx.fillRect(0,0,out.width,out.height);ctx.drawImage(src,16,16,w*4,h*4);return out}
-function readVision(m){const V=globalThis.DaphneRewardVision;if(!V)return{kind:"other",score:-1};const y=m===1?(740-29)/903:740/932,h=m===1?48/903:48/932;vc.drawImage(video,590/1602*video.videoWidth,y*video.videoHeight,400/1602*video.videoWidth,h*video.videoHeight,0,0,400,48);const rgba=vc.getImageData(0,0,400,48).data,g=new Uint8Array(400*48);for(let i=0,j=0;i<rgba.length;i+=4,j++)g[j]=Math.round(.299*rgba[i]+.587*rgba[i+1]+.114*rgba[i+2]);const o=V.inspect(g);if(o.kind==="complete"&&o.parts){const p=o.parts;o.snapshot=()=>({name:visionPart(g,p.nameX,p.y,p.nameW,p.h),qty:visionPart(g,p.qtyX,p.y,p.qtyW,p.h),digits:p.qtyW/10,hint:o.nameHint})}return o}
+function snap(o,m){const x=590+2*o.x-4,y=737+2*o.y-5,w=Math.max(80,Math.min(610,2*o.width+16)),h=30;const c=document.createElement("canvas");c.width=w*3+24;c.height=h*3+24;const cx=c.getContext("2d",{willReadFrequently:true});cx.fillStyle="#fff";cx.fillRect(0,0,c.width,c.height);cx.drawImage(imageSource(),x/1588*imageWidth(),Y(y,m)*imageHeight(),w/1588*imageWidth(),(Y(y+h,m)-Y(y,m))*imageHeight(),12,12,w*3,h*3);const d=cx.getImageData(12,12,w*3,h*3);for(let i=0;i<d.data.length;i+=4){const g=.299*d.data[i]+.587*d.data[i+1]+.114*d.data[i+2],p=255-g;d.data[i]=d.data[i+1]=d.data[i+2]=p}cx.putImageData(d,12,12);return c}
+const visionCanvas=document.createElement("canvas");visionCanvas.width=DaphneRewardVision.W;visionCanvas.height=DaphneRewardVision.H;const vc=visionCanvas.getContext("2d",{willReadFrequently:true});
+function visionPart(gray,x,y,w,h){const src=document.createElement("canvas");src.width=w;src.height=h;const c=src.getContext("2d"),d=c.createImageData(w,h);for(let j=0;j<h;j++)for(let i=0;i<w;i++){const p=4*(j*w+i),v=255-gray[(y+j)*DaphneRewardVision.W+x+i];d.data[p]=d.data[p+1]=d.data[p+2]=v;d.data[p+3]=255}c.putImageData(d,0,0);const out=document.createElement("canvas");out.width=w*4+32;out.height=h*4+32;const ctx=out.getContext("2d",{willReadFrequently:true});ctx.fillStyle="#fff";ctx.fillRect(0,0,out.width,out.height);ctx.drawImage(src,16,16,w*4,h*4);return out}
+function readVision(m){const V=globalThis.DaphneRewardVision;if(!V)return{kind:"other",score:-1};const y=m===1?(740-29)/903:740/932,h=m===1?48/903:48/932;vc.drawImage(imageSource(),590/1602*imageWidth(),y*imageHeight(),V.W/1602*imageWidth(),h*imageHeight(),0,0,V.W,V.H);const rgba=vc.getImageData(0,0,V.W,V.H).data,g=new Uint8Array(V.W*V.H);for(let i=0,j=0;i<rgba.length;i+=4,j++)g[j]=Math.round(.299*rgba[i]+.587*rgba[i+1]+.114*rgba[i+2]);const o=V.inspect(g);if(o.kind==="complete"&&o.parts){const p=o.parts;o.snapshot=()=>({name:visionPart(g,p.nameX,p.y,p.nameW,p.h),qty:p.implicit?null:visionPart(g,p.qtyX,p.y,p.qtyW,p.h),digits:p.digits??p.qtyW/10,implicit:!!p.implicit,comma:!!p.comma,hint:o.nameHint})}return o}
 function inspect(){
  let m=frameLayout??0,n=readVision(m);if(n.kind==="other"){const alt=1-m,a=readVision(alt);if(a.kind!=="other"){n=a;m=alt}}
  if(n.kind!=="other"){frameLayout=m;return n}
@@ -148,7 +151,7 @@ function inspect(){
  return {kind:"other"}
 }
 function probe(mediaTime){
- if(!mode||video.readyState<2||!video.videoWidth||video.seeking||stream?.getVideoTracks()[0]?.muted)return;
+ if(!mode||(!probeFrame&&(video.readyState<2||!video.videoWidth||video.seeking))||stream?.getVideoTracks()[0]?.muted)return;
  const now=performance.now(),media=Number.isFinite(mediaTime)?mediaTime:video.currentTime,burst=C.samplingInterval(now,boostUntil,!!tracker.current)===30;
  if(now-lastProbe<C.samplingInterval(now,boostUntil,!!tracker.current)||media<=lastMedia+0.001)return;
  lastProbe=now;lastMedia=media;if(document.visibilityState==="hidden")hiddenFrames++;if(!Number.isFinite(mediaTime))fallbackFrames++;
@@ -161,12 +164,14 @@ function probe(mediaTime){
  const at=mode==="file"?session.base+media*1000:session.base+(now-session.perf);tracker.observe(o,at);stats.ms=Math.max(stats.ms,performance.now()-start);if(now-lastUi>700){lastUi=now;updateStatus(o)}
 }
 let lastErr=0;function guardedProbe(media){try{probe(media)}catch{if(Date.now()-lastErr>15000){lastErr=Date.now();diag("vision_error","");$("heartbeat").textContent="畫面分析出錯；診斷已記錄"}}}
-function frameLoop(now,metadata){handle=null;if(!mode)return;lastCallback=performance.now();callbackCount++;guardedProbe(metadata?.mediaTime);if(video.requestVideoFrameCallback)handle=video.requestVideoFrameCallback(frameLoop)}
-function pump(){if(!mode)return;if(video.requestVideoFrameCallback&&handle===null)handle=video.requestVideoFrameCallback(frameLoop);if(!video.requestVideoFrameCallback||performance.now()-lastCallback>250)guardedProbe()}
-function captureMetrics(){if(!testCapture)return;Object.assign(testCapture,{stats:{...stats},callbacks:callbackCount,hiddenFrames,fallbackFrames,lastMedia,frameLayout,lastEventIndex:tracker.events.length-1})}
+function frameLoop(now,metadata){handle=null;if(!mode||frameReader)return;lastCallback=performance.now();callbackCount++;guardedProbe(metadata?.mediaTime);if(video.requestVideoFrameCallback)handle=video.requestVideoFrameCallback(frameLoop)}
+function pump(){if(!mode)return;if(frameReader){if(performance.now()-processorLast<2500)return;endProcessor();lastMedia=-1;if(testCapture)testCapture.framePath="track-processor+video-fallback"}if(video.requestVideoFrameCallback&&handle===null)handle=video.requestVideoFrameCallback(frameLoop);if(!video.requestVideoFrameCallback||performance.now()-lastCallback>250)guardedProbe()}
+function endProcessor(){processorGeneration++;const r=frameReader;frameReader=null;if(r)r.cancel().catch(()=>{});if(processorTrack)processorTrack.stop();processorTrack=null;processorFirst=null;probeFrame=null}
+async function startProcessor(track){if(typeof globalThis.MediaStreamTrackProcessor!=="function")return false;let clone,reader;try{clone=track.clone();reader=new MediaStreamTrackProcessor({track:clone,maxBufferSize:2}).readable.getReader()}catch{clone?.stop();return false}const gen=++processorGeneration;processorTrack=clone;frameReader=reader;processorFirst=null;processorLast=performance.now();if(testCapture)testCapture.framePath="track-processor";try{while(mode==="live"&&gen===processorGeneration){const {done,value}=await reader.read();if(done)break;if(!value)continue;try{if(gen!==processorGeneration||mode!=="live")break;processorFrames++;processorLast=performance.now();if(processorFirst===null)processorFirst=value.timestamp;const media=(value.timestamp-processorFirst)/1e6;probeFrame=value;guardedProbe(media)}finally{probeFrame=null;value.close()}}}catch{if(testCapture&&gen===processorGeneration)testCapture.processorError=true}finally{try{await reader.cancel()}catch{}try{reader.releaseLock()}catch{}clone.stop();if(gen===processorGeneration){frameReader=null;processorTrack=null;processorFirst=null;lastMedia=-1;if(testCapture)testCapture.framePath="track-processor+video-fallback";pump()}}return true}
+function captureMetrics(){if(!testCapture)return;Object.assign(testCapture,{stats:{...stats},processorFrames,callbacks:callbackCount,hiddenFrames,fallbackFrames,lastMedia,frameLayout,lastEventIndex:tracker.events.length-1})}
 function stop(reason="已停止"){
  const wasLive=mode==="live";if(mode){tracker.stop(tracker.lastAt);summary();diag("session_end","");captureMetrics();if(testCapture){testCapture.endedAt=new Date().toISOString();testCapture.stopReason=reason}}recorder.stop("normal");
- epoch++;mode=null;if(handle!==null&&video.cancelVideoFrameCallback)video.cancelVideoFrameCallback(handle);handle=null;
+ epoch++;mode=null;endProcessor();if(handle!==null&&video.cancelVideoFrameCallback)video.cancelVideoFrameCallback(handle);handle=null;
  for(const s of [stream,pending])if(s)for(const t of s.getTracks())t.stop();stream=pending=null;
  video.pause();video.srcObject=null;video.removeAttribute("src");if(url){URL.revokeObjectURL(url);url=null}
  $("captureStatus").textContent=reason;$("captureState").textContent="停止";flushUpdate();if(wasLive)finishAutoReport()
@@ -183,9 +188,9 @@ $("capture").onclick=async()=>{
  if(!method){diag("capture_label",/^window:/i.test(t.label)?"opaque":"unverified");tmp=document.createElement("video");tmp.muted=true;tmp.playsInline=true;tmp.srcObject=s;await tmp.play();await waitFrame(tmp,token);let timer;try{method=await Promise.race([verifyVisual(tmp,token),new Promise((_,r)=>{timer=setTimeout(()=>r(Error("verify_timeout")),90000)})])}finally{clearTimeout(timer)}}
  if(epoch!==token){s.getTracks().forEach(t=>t.stop());return}if(!method)throw Error("visual_no_match");if(t.readyState!=="live")throw Error("no_frame");
  pending=null;stream=s;video.srcObject=s;await video.play();await waitFrame(video,token);if(epoch!==token)return;
- if(tracker.events.some(e=>e.run===runId()&&e.captureMode==="file")){tracker.nextRun("R"+String(++runNumber).padStart(3,"0"),normalizeMap($("map").value))}setMap($("map").value,tracker.mapSource==="legacy-unverified"?"legacy-unverified":"manual");mode="live";recordingInfo=null;startSession();diag("capture_verified",method);beginAutoReport();if($("recordOpt").checked)recorder.start(s,{session:sid,build,base:session.base,run:runId()});
+ if(tracker.events.some(e=>e.run===runId()&&e.captureMode==="file")){tracker.nextRun("R"+String(++runNumber).padStart(3,"0"),normalizeMap($("map").value))}setMap($("map").value,tracker.mapSource==="legacy-unverified"?"legacy-unverified":"manual");mode="live";recordingInfo=null;startSession();diag("capture_verified",method);beginAutoReport();if($("recordOpt").checked)recorder.start(s,{session:sid,build,base:session.base,run:runId()},{rotate:!!recordDirectory});
  t.onended=()=>{if(stream===s){diag("capture_ended","");stop("擷取中斷")}};t.onmute=()=>{if(stream===s){diag("capture_muted","");tracker.stop(tracker.lastAt);$("captureStatus").textContent="視窗暫時不可用"}};t.onunmute=()=>{if(stream===s){diag("capture_unmuted","");$("captureStatus").textContent="遊戲視窗恢復"}};
- $("captureStatus").textContent="已鎖定遊戲視窗，自動記錄寶箱";render();pump();
+ $("captureStatus").textContent="已鎖定遊戲視窗，自動記錄寶箱";render();void startProcessor(t);pump();
  }catch(e){if(s)s.getTracks().forEach(t=>t.stop());if(epoch===token){const codes=["unsupported","not_window","visual_no_match","ocr_unavailable","verify_timeout","no_frame","cancelled"];const code=codes.includes(e.message)?e.message:stage==="picker"?(["NotAllowedError","NotReadableError","AbortError"].includes(e.name)?e.name:"picker_error"):"verification_error";diag("capture_rejected",code);stop(code==="unsupported"?"此瀏覽器不支援遊戲視窗擷取；可改用桌面 Edge／Chrome 或離線影片。":code==="not_window"?"請選擇遊戲視窗（不是整個螢幕或瀏覽器分頁）；若瀏覽器未提供視窗類型，請改用桌面 Edge／Chrome。":"擷取未開始："+code+"。匿名視窗請保持遊戲標題列可見。")}}finally{if(tmp)tmp.srcObject=null}
 };
 $("stop").onclick=()=>{diag("capture_stopped","");stop()};
@@ -198,9 +203,10 @@ function ocrVariant(source){const c=document.createElement("canvas");c.width=sou
 function confidence(r){return Math.max(0,Math.min(100,Math.round(r.data.confidence||0)))}
 async function readOCR(image,variant,whitelist=""){await worker.setParameters({tessedit_pageseg_mode:"7",tessedit_char_whitelist:whitelist});return worker.recognize(variant?ocrVariant(image):image)}
 async function recognizeSnapshot(shot,variant){
- if(!shot?.qty||!shot?.name){const r=await readOCR(shot,variant);return {text:r.data.text,conf:confidence(r)}}
+ if(!shot?.name){const r=await readOCR(shot,variant);return {text:r.data.text,conf:confidence(r)}}
  let name=shot.hint,nconf=100;if(!name){const r=await readOCR(shot.name,variant);name=String(r.data.text||"").normalize("NFKC").replace(/\s+/g,"");nconf=confidence(r)}
- const r=await readOCR(shot.qty,variant,"0123456789");const q=String(r.data.text||"").normalize("NFKC").replace(/\s+/g,"");if(!/^[1-9][0-9]*$/.test(q)||q.length!==shot.digits||!name)return {text:"",conf:0};
+ if(shot.implicit)return name?{text:"獲得了"+name+"x1!!",conf:nconf}:{text:"",conf:0};
+ const r=await readOCR(shot.qty,variant,shot.comma?"0123456789,":"0123456789");const raw=String(r.data.text||"").normalize("NFKC").replace(/\s+/g,"");if(shot.comma&&!/^[1-9][0-9]{0,2},[0-9]{3}$/.test(raw))return{text:"",conf:0};const q=raw.replace(/,/g,"");if(!/^[1-9][0-9]*$/.test(q)||q.length!==shot.digits||!name)return {text:"",conf:0};
  return {text:"獲得了"+name+"x"+q+"!!",conf:Math.min(nconf,confidence(r))}
 }
 function trustedName(name){return name==="金幣"||C.refs.some(r=>r.name===name)||Object.hasOwn(globalThis.DaphneRewardVision?.model||{},name)&&/[^\x00-\x7f]/.test(name)}
