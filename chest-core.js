@@ -1,7 +1,7 @@
 /* Daphne chest recorder. No timers for farming efficiency in this milestone. */
 (function(root){
 "use strict";
-const VERSION="0.5.2-alpha", WIDTH=310, HEIGHT=23, LINE_W=300, LINE_H=10;
+const VERSION="0.5.3-alpha", WIDTH=310, HEIGHT=23, LINE_W=300, LINE_H=10;
 const PREFIX="000000055cb403371a4037f8e4003f1a6083f18c087d88c08118a4083388c180008800";
 const RAW=[
 ["白堊的爪牙",45,112,76,"000000000000000000000000000055cb4030c07c2403806000000000371a4031887c75970080004618067f8e400318a65d960c8000c018043f1a608308bc59960da1e0c808043f18c083183857960180c0ce00047d88c083083051168381e2c60004118a408318345136c68000c200003388c18318325326418000d008040008800000000200000000000000"],
@@ -48,9 +48,9 @@ function trapRGBA(data){let orange=0,red=0,n=data.length/4;for(let i=0;i<data.le
 function likeness(a,b){return a&&b?dice(a,LINE_W,b,LINE_W,0,LINE_W):0}
 function key(v){return v?v.name+"\u0000"+v.qty:""}
 class Tracker{
- constructor({onChange=()=>{},onOCR=()=>{},onLog=()=>{},run="R001",map="白堊狼穴 B3F"}={}){this.onChange=onChange;this.onOCR=onOCR;this.onLog=onLog;this.run=run;this.map=map;this.events=[];this.current=null;this.message=null;this.trapAt=-Infinity;this.trapOn=false;this.lastAt=0;this.lastReward=-Infinity;this.seq=0;this.messageSeq=0;this.pendingGap=false}
+ constructor({onChange=()=>{},onOCR=()=>{},onLog=()=>{},run="R001",map="未確認地圖"}={}){this.onChange=onChange;this.onOCR=onOCR;this.onLog=onLog;this.run=run;this.map=map;this.mapSource=map==="未確認地圖"?"unknown":"manual";this.events=[];this.current=null;this.message=null;this.trapAt=-Infinity;this.trapOn=false;this.lastAt=0;this.lastReward=-Infinity;this.seq=0;this.messageSeq=0;this.pendingGap=false}
  emit(){this.onChange(this.events)}
- newChest(at){const e={id:"C"+String(++this.seq).padStart(3,"0"),run:this.run,map:this.map,origin:"unknown",source:at-this.trapAt<10000?"trap-confirmed":"unverified",captureMode:this.captureMode||"unknown",start:at,end:null,status:"open",messages:[]};this.current=e;this.events.push(e);this.message=null;this.onLog("chest_open",e.source);this.emit();return e}
+ newChest(at){const e={id:"C"+String(++this.seq).padStart(3,"0"),run:this.run,map:this.map,mapSource:this.mapSource,origin:"unknown",source:at-this.trapAt<10000?"trap-confirmed":"unverified",captureMode:this.captureMode||"unknown",start:at,end:null,status:"open",messages:[]};this.current=e;this.events.push(e);this.message=null;this.onLog("chest_open",e.source);this.emit();return e}
  newMessage(at){const m={id:"M"+String(++this.messageSeq),at,status:"partial",value:null,raw:null,best:null,provisional:null};this.message=m;this.current.messages.push(m);return m}
  finishMessage(){const m=this.message;if(!m)return;if(m.status==="partial"){m.status="unread";this.onLog("reward_unread","partial")}else if(m.status==="candidate"){m.status="ocr_pending";this.onOCR({id:m.id,at:m.at,snapshot:m.best?.snapshot,snapshots:m.best?.snapshots||[]});this.onLog("reward_queued","ocr")}m.best=null;m.provisional=null;this.message=null;this.emit()}
  close(at,reason="gap"){if(!this.current)return;this.finishMessage();this.current.end=at;this.current.status=reason==="gap"?"observed_end":"interrupted";this.onLog("chest_close",this.current.status);this.current=null;this.pendingGap=false;this.emit()}
@@ -89,7 +89,7 @@ class Tracker{
  }
  resolve(id,text,confidence,secondText="",secondConfidence=0){const m=this.events.flatMap(e=>e.messages).find(x=>x.id===id);if(!m||m.status!=="ocr_pending")return;const v=parseReward(text,true);m.raw=String(text||"").slice(0,250);const second=parseReward(secondText,true);if(v&&second&&v.name===second.name&&v.qty===second.qty&&confidence>=80&&secondConfidence>=80){m.value={...v,confidence:Math.round(Math.min(confidence,secondConfidence))};m.status="recorded";this.onLog("reward_recorded","ocr")}else{m.status="unread";m.value=v?{...v,confidence:Math.round(confidence)}:null;this.onLog("reward_unread","ocr")}this.emit()}
  stop(at=this.lastAt){this.close(at,"stop")}
- nextRun(run,map){this.stop();this.run=run;this.map=map;this.trapAt=-Infinity;this.trapOn=false;this.lastReward=-Infinity}
+ nextRun(run,map){this.stop();this.run=run;this.map=map;this.mapSource=map==="未確認地圖"?"unknown":"manual";this.trapAt=-Infinity;this.trapOn=false;this.lastReward=-Infinity}
 }
 function isCurrency(v){return v?.category==="currency"||v?.name==="金幣"}
 function pivot(events){const names=[...new Set(events.flatMap(e=>e.messages.filter(m=>m.status==="recorded"&&m.value&&!isCurrency(m.value)).map(m=>m.value.name)))];const rows=events.map(e=>{const items=Object.create(null);let unknown=0,gold=0;for(const m of e.messages){if(m.status==="recorded"&&m.value){if(isCurrency(m.value))gold+=m.value.qty;else items[m.value.name]=(items[m.value.name]||0)+m.value.qty}else unknown++}return {...e,items,unknown,gold}});const totals=Object.create(null);for(const r of rows)for(const [n,q] of Object.entries(r.items))totals[n]=(totals[n]||0)+q;return {names,rows,totals,gold:rows.reduce((n,r)=>n+r.gold,0)}}
