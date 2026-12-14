@@ -1,7 +1,7 @@
 /* Daphne chest recorder. No timers for farming efficiency in this milestone. */
 (function(root){
 "use strict";
-const VERSION="0.5.1-alpha", WIDTH=310, HEIGHT=23, LINE_W=300, LINE_H=10;
+const VERSION="0.5.2-alpha", WIDTH=310, HEIGHT=23, LINE_W=300, LINE_H=10;
 const PREFIX="000000055cb403371a4037f8e4003f1a6083f18c087d88c08118a4083388c180008800";
 const RAW=[
 ["白堊的爪牙",45,112,76,"000000000000000000000000000055cb4030c07c2403806000000000371a4031887c75970080004618067f8e400318a65d960c8000c018043f1a608308bc59960da1e0c808043f18c083183857960180c0ce00047d88c083083051168381e2c60004118a408318345136c68000c200003388c18318325326418000d008040008800000000200000000000000"],
@@ -42,7 +42,7 @@ function parseReward(s,visualComplete=false){
  let name=t,qty=1,m=t.match(/^(.+?)[xX](\d+)$/);
  if(m){name=m[1];qty=Number(m[2])}else if(!ended||/[xX\d]/.test(t))return null;
  if(!name||name.length>40||!/[一-龥ぁ-んァ-ヶ]/.test(name)||/[!?<>{}=]/.test(name)||!Number.isSafeInteger(qty)||qty<1||qty>999999)return null;
- return {name,qty,method:"ocr"}
+ return {name,qty,method:"ocr",...(name==="金幣"?{category:"currency"}:{})}
 }
 function trapRGBA(data){let orange=0,red=0,n=data.length/4;for(let i=0;i<data.length;i+=4){const r=data[i],g=data[i+1],b=data[i+2];if(r>190&&g>90&&g<220&&b<110&&r-b>90)orange++;if(r>140&&g<90&&b<100&&r-g>75)red++}return n>0&&orange/n>.08&&red/n>.012}
 function likeness(a,b){return a&&b?dice(a,LINE_W,b,LINE_W,0,LINE_W):0}
@@ -91,14 +91,15 @@ class Tracker{
  stop(at=this.lastAt){this.close(at,"stop")}
  nextRun(run,map){this.stop();this.run=run;this.map=map;this.trapAt=-Infinity;this.trapOn=false;this.lastReward=-Infinity}
 }
-function pivot(events){const names=[...new Set(events.flatMap(e=>e.messages.filter(m=>m.status==="recorded"&&m.value).map(m=>m.value.name)))];const rows=events.map(e=>{const items=Object.create(null);let unknown=0;for(const m of e.messages){if(m.status==="recorded"&&m.value)items[m.value.name]=(items[m.value.name]||0)+m.value.qty;else unknown++}return {...e,items,unknown}});const totals=Object.create(null);for(const r of rows)for(const [n,q] of Object.entries(r.items))totals[n]=(totals[n]||0)+q;return {names,rows,totals}}
+function isCurrency(v){return v?.category==="currency"||v?.name==="金幣"}
+function pivot(events){const names=[...new Set(events.flatMap(e=>e.messages.filter(m=>m.status==="recorded"&&m.value&&!isCurrency(m.value)).map(m=>m.value.name)))];const rows=events.map(e=>{const items=Object.create(null);let unknown=0,gold=0;for(const m of e.messages){if(m.status==="recorded"&&m.value){if(isCurrency(m.value))gold+=m.value.qty;else items[m.value.name]=(items[m.value.name]||0)+m.value.qty}else unknown++}return {...e,items,unknown,gold}});const totals=Object.create(null);for(const r of rows)for(const [n,q] of Object.entries(r.items))totals[n]=(totals[n]||0)+q;return {names,rows,totals,gold:rows.reduce((n,r)=>n+r.gold,0)}}
 // Aggregate recognized item quantities and distinct recorded locations.
 function itemSummary(events){
  const result=new Map();
  for(const e of events){
   const location=String(e.map||"未確認地圖").trim()||"未確認地圖";
   for(const m of e.messages||[]){
-   if(m.status!=="recorded"||!m.value)continue;
+   if(m.status!=="recorded"||!m.value||isCurrency(m.value))continue;
    const name=m.value.name,qty=m.value.qty;
    if(typeof name!=="string"||!name.trim()||!Number.isSafeInteger(qty)||qty<1)continue;
    if(!result.has(name))result.set(name,{name,qty:0,locations:new Set()});
