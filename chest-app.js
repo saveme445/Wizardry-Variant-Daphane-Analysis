@@ -12,15 +12,28 @@ const tracker=new C.Tracker({run:runId(),map:$("map").value,onChange:()=>schedul
 tracker.events=saved.events;for(const e of tracker.events){if(e.status==="open")e.status="interrupted";for(const m of e.messages||[]){m.best=null;if(["ocr_pending","partial","candidate"].includes(m.status))m.status="unread"}}
 tracker.seq=Math.max(0,...tracker.events.map(e=>Number(e.id.slice(1))||0));tracker.messageSeq=Math.max(0,...tracker.events.flatMap(e=>e.messages.map(m=>Number(m.id.slice(1))||0)));
 function serial(){return tracker.events.map(e=>({...e,messages:e.messages.map(({best,...m})=>m)}))}
-function persist(){ /* Working session is memory-only. */ }
+function persist(){ /* Working session is memory-only. */ if(reportCapture)stageReport() }
 function scheduleUpdate(){
  if(updateTimer!==null)return;
  updateTimer=setTimeout(()=>{updateTimer=null;persist();render()},200);
 }
 function flushUpdate(){if(updateTimer!==null){clearTimeout(updateTimer);updateTimer=null}persist();render()}
-let recordDirectory=null,reportBusy=false,recordSaving=false,workspaceId=crypto.randomUUID();
+let recordDirectory=null,recordSaving=false,workspaceId=crypto.randomUUID(),reportStartIndex=0,reportBaseline={},reportCapture=false;
+const CONSENT="daphne-auto-report-consent-v1";
+const reportStorage={getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStorage.setItem(k,v),removeItem:k=>localStorage.removeItem(k),key:i=>localStorage.key(i),get length(){return localStorage.length}};
+const reporter=new DaphneReporter.Reporter({storage:reportStorage,endpoint:globalThis.DAPHNE_REPORT_URL||"",uuid:()=>crypto.randomUUID(),fetcher:(url,body)=>fetch(url,{method:"POST",headers:{"Content-Type":"text/plain;charset=UTF-8"},body,credentials:"omit",cache:"no-store",redirect:"error",keepalive:true}),beacon:(url,body)=>navigator.sendBeacon?.(url,body),onStatus:s=>{$("reportStatus").textContent=s}});
+try{$("autoReport").checked=localStorage.getItem(CONSENT)==="yes"}catch{}
+function consentStatus(){if(!$("autoReport").checked){$("reportStatus").textContent="未啟用自動回報；不會傳送遊戲資料。";return}if(!reporter.endpoint)$("reportStatus").textContent="接收 API 尚未啟用；同意的文字回報會在本機暫存。";else $("reportStatus").textContent="開始擷取時自動回報。"}
+$("autoReport").onchange=()=>{try{localStorage.setItem(CONSENT,$("autoReport").checked?"yes":"no")}catch{}if(!$("autoReport").checked){reportCapture=false;reporter.purge()}else{consentStatus();if(mode==="live"){beginAutoReport();reporter.flush()}}};
+window.addEventListener("storage",e=>{if(e.key!==CONSENT)return;$("autoReport").checked=e.newValue==="yes";if(!$("autoReport").checked){reportCapture=false;reporter.purge()}else consentStatus()});
+function beginAutoReport(){if(!$("autoReport").checked)return;reportStartIndex=tracker.events.length;reportBaseline={...pageCounts};reportCapture=true;reporter.start();stageReport();reporter.flush()}
+function stageReport(){if(!reportCapture||!$("autoReport").checked)return;const live=tracker.events.slice(reportStartIndex).filter(e=>e.captureMode==="live"),p=C.pivot(live);const items=C.itemSummary(live).map(x=>({name:x.name,qty:x.qty,locations:x.locations}));const counts={chests:p.rows.length,items:Object.values(p.totals).reduce((a,b)=>a+b,0),unread:p.rows.reduce((a,b)=>a+b.unknown,0)};const diagnostics=Object.fromEntries(Object.entries(pageCounts).map(([k,v])=>[k,v-(reportBaseline[k]||0)]).filter(([k,v])=>v>0&&/^[a-z_]{1,40}$/.test(k)));reporter.stage({version:build,counts,items,diagnostics})}
+function finishAutoReport(){if(!reportCapture)return;stageReport();reporter.flush();if(!busy&&!queue.length)reportCapture=false}
+function exitReport(){if(!$("autoReport").checked)return;stageReport();reporter.exit()}
+$("clearPendingReports").onclick=()=>{if(confirm("停止自動回報，並清除尚未送達的本機文字回報？已送達的資料不受影響。")){$("autoReport").checked=false;$("autoReport").onchange()}};
+consentStatus();
 $("recordFolder").onclick=async()=>{
- if(!window.showDirectoryPicker){$("recordLocation").textContent="此瀏覽器不支援資料夾選擇；請開啟瀏覽器下載前詢問位置。";return}
+ if(!window.showDirectoryPicker){$("recordLocation").textContent="此瀏覽器不支援直接選擇資料夾；請在瀏覽器設定開啟下載前詢問保存位置。錄影仍可下載。";return}
  try{recordDirectory=await window.showDirectoryPicker({id:"daphne-recordings",mode:"readwrite",startIn:"videos"});$("recordLocation").textContent="本次頁面錄影資料夾："+recordDirectory.name}catch(e){if(e.name!=="AbortError")$("recordLocation").textContent="無法選擇資料夾；可使用下載功能。"}
 };
 const recorder=new DaphneRecorder.LocalTestRecorder({
@@ -37,11 +50,12 @@ const recorder=new DaphneRecorder.LocalTestRecorder({
 try{$("recordOpt").checked=localStorage.getItem("daphne-test-record-opt")==="yes"}catch{}
 $("recordOpt").onchange=()=>{try{localStorage.setItem("daphne-test-record-opt",$("recordOpt").checked?"yes":"no")}catch{};if(!$("recordOpt").checked&&recorder.job)recorder.stop("normal")};
 
-function locked(){return !!(mode||pending||stream||busy||queue.length||recorder.job||reportBusy||recordSaving)}
-function updateButtons(){for(const id of ["reset","saveClear","archiveLoad","archiveDelete","report","export","capture","replay"])$(id).disabled=locked();$("stop").disabled=!mode&&!pending&&!stream&&!recorder.job;$("newRun").disabled=!!pending||busy||queue.length>0||reportBusy||recordSaving}
+function locked(){return !!(mode||pending||stream||busy||queue.length||recorder.job||recordSaving)}
+function updateButtons(){for(const id of ["reset","saveClear","archiveLoad","archiveDelete","export","capture","replay"])$(id).disabled=locked();$("stop").disabled=!mode&&!pending&&!stream&&!recorder.job;$("newRun").disabled=!!pending||busy||queue.length>0||recordSaving}
 function snapshot(){return {schema:"daphne-chest-v045",version:build,workspaceId,events:serial(),run:runNumber,map:tracker.map}}
 function downloadJSON(data,name){const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 function clearWorking(){
+ if(reportCapture)finishAutoReport();reportCapture=false;
  if(updateTimer!==null){clearTimeout(updateTimer);updateTimer=null}
  tracker.events=[];tracker.current=null;tracker.message=null;tracker.seq=0;tracker.messageSeq=0;tracker.lastAt=0;tracker.lastReward=-Infinity;tracker.trapAt=-Infinity;tracker.trapOn=false;tracker.pendingGap=false;runNumber=1;tracker.run=runId();tracker.captureMode="unknown";session=null;workspaceId=crypto.randomUUID();localLog=[];pageCounts=Object.create(null);$("diag").textContent="";$("heartbeat").textContent="";$("captureStatus").textContent="尚未擷取";$("captureState").textContent="";$("reportStatus").textContent="";$("runFilter").value=runId();flushUpdate();$("runFilter").value=runId();render()
 }
@@ -139,11 +153,11 @@ let lastErr=0;function guardedProbe(media){try{probe(media)}catch{if(Date.now()-
 function frameLoop(now,metadata){handle=null;if(!mode)return;lastCallback=performance.now();callbackCount++;guardedProbe(metadata?.mediaTime);if(video.requestVideoFrameCallback)handle=video.requestVideoFrameCallback(frameLoop)}
 function pump(){if(!mode)return;if(video.requestVideoFrameCallback&&handle===null)handle=video.requestVideoFrameCallback(frameLoop);if(!video.requestVideoFrameCallback||performance.now()-lastCallback>250)guardedProbe()}
 function stop(reason="已停止"){
- if(mode){tracker.stop(tracker.lastAt);summary();diag("session_end","")}recorder.stop("normal");
+ const wasLive=mode==="live";if(mode){tracker.stop(tracker.lastAt);summary();diag("session_end","")}recorder.stop("normal");
  epoch++;mode=null;if(handle!==null&&video.cancelVideoFrameCallback)video.cancelVideoFrameCallback(handle);handle=null;
  for(const s of [stream,pending])if(s)for(const t of s.getTracks())t.stop();stream=pending=null;
  video.pause();video.srcObject=null;video.removeAttribute("src");if(url){URL.revokeObjectURL(url);url=null}
- $("captureStatus").textContent=reason;$("captureState").textContent="停止";flushUpdate()
+ $("captureStatus").textContent=reason;$("captureState").textContent="停止";flushUpdate();if(wasLive)finishAutoReport()
 }
 function allowCapture(surface,label){return surface==="window"&&titleTextOK(label)}
 $("capture").onclick=async()=>{
@@ -157,38 +171,25 @@ $("capture").onclick=async()=>{
  if(!method){diag("capture_label",/^window:/i.test(t.label)?"opaque":"unverified");tmp=document.createElement("video");tmp.muted=true;tmp.playsInline=true;tmp.srcObject=s;await tmp.play();await waitFrame(tmp,token);let timer;try{method=await Promise.race([verifyVisual(tmp,token),new Promise((_,r)=>{timer=setTimeout(()=>r(Error("verify_timeout")),90000)})])}finally{clearTimeout(timer)}}
  if(epoch!==token){s.getTracks().forEach(t=>t.stop());return}if(!method)throw Error("visual_no_match");if(t.readyState!=="live")throw Error("no_frame");
  pending=null;stream=s;video.srcObject=s;await video.play();await waitFrame(video,token);if(epoch!==token)return;
- if(tracker.events.some(e=>e.run===runId()&&e.captureMode==="file")){tracker.nextRun("R"+String(++runNumber).padStart(3,"0"),$("map").value.trim()||"未確認地圖")}tracker.map=$("map").value.trim()||"未確認地圖";mode="live";recordingInfo=null;startSession();diag("capture_verified",method);if($("recordOpt").checked)recorder.start(s,{session:sid,build,base:session.base,run:runId()});
+ if(tracker.events.some(e=>e.run===runId()&&e.captureMode==="file")){tracker.nextRun("R"+String(++runNumber).padStart(3,"0"),$("map").value.trim()||"未確認地圖")}tracker.map=$("map").value.trim()||"未確認地圖";mode="live";recordingInfo=null;startSession();diag("capture_verified",method);beginAutoReport();if($("recordOpt").checked)recorder.start(s,{session:sid,build,base:session.base,run:runId()});
  t.onended=()=>{if(stream===s){diag("capture_ended","");stop("擷取中斷")}};t.onmute=()=>{if(stream===s){diag("capture_muted","");tracker.stop(tracker.lastAt);$("captureStatus").textContent="視窗暫時不可用"}};t.onunmute=()=>{if(stream===s){diag("capture_unmuted","");$("captureStatus").textContent="遊戲視窗恢復"}};
  $("captureStatus").textContent="已鎖定遊戲視窗，自動記錄寶箱";render();pump();
- }catch(e){if(s)s.getTracks().forEach(t=>t.stop());if(epoch===token){const codes=["unsupported","not_window","visual_no_match","ocr_unavailable","verify_timeout","no_frame","cancelled"];const code=codes.includes(e.message)?e.message:stage==="picker"?(["NotAllowedError","NotReadableError","AbortError"].includes(e.name)?e.name:"picker_error"):"verification_error";diag("capture_rejected",code);stop("擷取未開始："+code+"。匿名視窗請保持遊戲標題列可見。")}}finally{if(tmp)tmp.srcObject=null}
+ }catch(e){if(s)s.getTracks().forEach(t=>t.stop());if(epoch===token){const codes=["unsupported","not_window","visual_no_match","ocr_unavailable","verify_timeout","no_frame","cancelled"];const code=codes.includes(e.message)?e.message:stage==="picker"?(["NotAllowedError","NotReadableError","AbortError"].includes(e.name)?e.name:"picker_error"):"verification_error";diag("capture_rejected",code);stop(code==="unsupported"?"此瀏覽器不支援遊戲視窗擷取；可改用桌面 Edge／Chrome 或離線影片。":code==="not_window"?"請選擇遊戲視窗（不是整個螢幕或瀏覽器分頁）；若瀏覽器未提供視窗類型，請改用桌面 Edge／Chrome。":"擷取未開始："+code+"。匿名視窗請保持遊戲標題列可見。")}}finally{if(tmp)tmp.srcObject=null}
 };
 $("stop").onclick=()=>{diag("capture_stopped","");stop()};
 $("preview").onchange=()=>video.classList.toggle("hidden-video",!$("preview").checked);
-$("newRun").onclick=()=>{if(pending||busy||queue.length||reportBusy||recordSaving)return;if(!confirm("結束目前旅途紀錄，開始新旅途？"))return;tracker.nextRun("R"+String(++runNumber).padStart(3,"0"),$("map").value.trim()||"未確認地圖");$("runFilter").value="";diag("new_run","");persist();render();$("runFilter").value=runId();render()};
+$("newRun").onclick=()=>{if(pending||busy||queue.length||recordSaving)return;if(!confirm("結束目前旅途紀錄，開始新旅途？"))return;tracker.nextRun("R"+String(++runNumber).padStart(3,"0"),$("map").value.trim()||"未確認地圖");$("runFilter").value="";diag("new_run","");persist();render();$("runFilter").value=runId();render()};
 $("runFilter").onchange=render;
 $("map").onchange=()=>{if(mode||tracker.events.some(e=>e.run===runId())){$("map").value=tracker.map;alert("已有本旅途紀錄；更換地圖請先開始新旅途。");return}tracker.map=$("map").value.trim()||"未確認地圖";persist();render()};
 function enqueue(job){if(!job.snapshot||queue.length>=24){stats.dropped++;tracker.resolve(job.id,"",0);diag("ocr_drop","");return}queue.push(job);stats.queued++;processQueue()}
 function ocrVariant(source){const c=document.createElement("canvas");c.width=source.width;c.height=source.height;const x=c.getContext("2d",{willReadFrequently:true});x.drawImage(source,0,0);const d=x.getImageData(0,0,c.width,c.height);for(let i=0;i<d.data.length;i+=4){const p=d.data[i]<155?0:255;d.data[i]=d.data[i+1]=d.data[i+2]=p}x.putImageData(d,0,0);return c}
-async function processQueue(){if(busy||!queue.length)return;busy=true;const job=queue.shift();scheduleUpdate();try{if(!globalThis.Tesseract)throw Error("ocr_unavailable");if(!worker){$("ocrState").textContent="首次載入繁體 OCR 字庫…";worker=await Tesseract.createWorker("chi_tra+eng",1);await worker.setParameters({tessedit_pageseg_mode:"7"})}const r=await worker.recognize(job.snapshot);const conf=Math.max(0,Math.min(100,Math.round(r.data.confidence||0)));const second=await worker.recognize(ocrVariant(job.snapshot));const conf2=Math.max(0,Math.min(100,Math.round(second.data.confidence||0)));stats.ocr++;diag("ocr_completed","confidence_bucket="+Math.floor(Math.min(conf,conf2)/10)*10);tracker.resolve(job.id,r.data.text,conf,second.data.text,conf2)}catch{tracker.resolve(job.id,"",0);diag("ocr_failed","");if(worker){try{await worker.terminate()}catch{}worker=null}}finally{busy=false;$("ocrState").textContent=queue.length?"處理下一筆":"待新物品";scheduleUpdate();if(queue.length)setTimeout(processQueue,0)}}
+async function processQueue(){if(busy||!queue.length)return;busy=true;const job=queue.shift();scheduleUpdate();try{if(!globalThis.Tesseract)throw Error("ocr_unavailable");if(!worker){$("ocrState").textContent="首次載入繁體 OCR 字庫…";worker=await Tesseract.createWorker("chi_tra+eng",1);await worker.setParameters({tessedit_pageseg_mode:"7"})}const r=await worker.recognize(job.snapshot);const conf=Math.max(0,Math.min(100,Math.round(r.data.confidence||0)));const second=await worker.recognize(ocrVariant(job.snapshot));const conf2=Math.max(0,Math.min(100,Math.round(second.data.confidence||0)));stats.ocr++;diag("ocr_completed","confidence_bucket="+Math.floor(Math.min(conf,conf2)/10)*10);tracker.resolve(job.id,r.data.text,conf,second.data.text,conf2)}catch{tracker.resolve(job.id,"",0);diag("ocr_failed","");if(worker){try{await worker.terminate()}catch{}worker=null}}finally{busy=false;$("ocrState").textContent=queue.length?"處理下一筆":"待新物品";scheduleUpdate();if(queue.length)setTimeout(processQueue,0);else if(mode!=="live"&&reportCapture)finishAutoReport()}}
 $("replay").onchange=async()=>{const file=$("replay").files[0];if(!file||locked())return;if(!confirm("影片回放也會新增本機寶箱紀錄，是否開始新旅途？")){$("replay").value="";return}stop();tracker.nextRun("R"+String(++runNumber).padStart(3,"0"),$("map").value.trim()||"未確認地圖");const token=epoch;url=URL.createObjectURL(file);video.src=url;try{await video.play();await waitFrame(video,token);if(token!==epoch)return;mode="file";startSession();diag("replay_start","");$("captureStatus").textContent="離線影片回放（不列為實機資料）";render();pump()}catch{stop("影片無法讀取")}};
 video.addEventListener("ended",()=>{if(mode==="file")stop("離線影片結束")});
 
 $("export").onclick=()=>downloadJSON(snapshot(),"daphne-chests.json");
-let reportDraft=null,reportFingerprint="";
-$("report").onclick=async()=>{
- if(locked())return;
- const live=tracker.events.filter(e=>e.captureMode==="live"),p=C.pivot(live);
- const items=C.itemSummary(live).map(x=>({name:x.name,qty:x.qty,locations:x.locations}));
- const counts={chests:p.rows.length,items:Object.values(p.totals).reduce((a,b)=>a+b,0),unread:p.rows.reduce((a,b)=>a+b.unknown,0)};
- const data={version:build,sessionId:workspaceId,counts,items,diagnostics:Object.fromEntries(Object.entries(pageCounts).filter(([k])=>/^[a-z_]{1,40}$/.test(k)))};
- const fingerprint=JSON.stringify(data);if(fingerprint!==reportFingerprint){reportDraft={id:crypto.randomUUID(),...data};reportFingerprint=fingerprint}
- if(!confirm("傳送或匯出實機物品名稱、數量、地圖與本頁診斷計數（可能包含離線測試）？不含畫面、角色、原始 OCR 或憑證。"))return;
- const config=globalThis.DAPHNE_REPORT_URL||"";
- if(!config){downloadJSON(reportDraft,"daphne-report-"+reportDraft.id+".json");$("reportStatus").textContent="接收 API 尚未部署；已請求下載文字回報，未傳送。";return}
- reportBusy=true;updateButtons();
- try{const res=await fetch(config,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(reportDraft),credentials:"omit",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(15000)});if(!res.ok)throw Error("HTTP "+res.status);$("reportStatus").textContent="伺服器已確認收到回報。"}catch{$("reportStatus").textContent="回報未確認成功；本次資料仍在本機，可重試或匯出。"}finally{reportBusy=false;updateButtons()}
-};
 window.addEventListener("error",()=>diag("js_error",""));window.addEventListener("unhandledrejection",()=>diag("promise_error",""));
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"&&mode)summary()});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"){if(mode)summary();exitReport()}});
+window.addEventListener("pagehide",exitReport);
 window.addEventListener("beforeunload",e=>{if(recorder.job||recordSaving||tracker.events.length){e.preventDefault();e.returnValue=""}});
-setInterval(pump,50);setInterval(()=>{if(mode)summary()},15000);diag("page_loaded","");refreshArchives();render();
+setInterval(pump,50);setInterval(()=>{if(mode)summary()},15000);setInterval(()=>{if($("autoReport").checked){if(reportCapture)stageReport();if(reportCapture||reporter.session)reporter.flush()}},60000);diag("page_loaded","");refreshArchives();render();
