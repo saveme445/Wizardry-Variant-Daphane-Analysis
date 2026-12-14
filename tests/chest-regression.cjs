@@ -23,4 +23,20 @@ function extra(C){const a=(v,m)=>{if(!v)throw Error(m)};
 }
 function verify(r){if(r.rows.length!==4||r.totals["白堊的爪牙"]!==94||r.totals["蒼藍礦石"]!==4||r.totals["白堊的尋常雜物"]!==3||r.totals["奈落蟲幼蟲"]!==2||r.rows[3].unknown!==1)throw Error("regression: "+JSON.stringify(r))}
 
-if(typeof module!=="undefined"&&require.main===module){require("../chest-core.js");const r=run(globalThis.DaphneChest);verify(r);console.log(JSON.stringify({...r,extra:extra(globalThis.DaphneChest)},null,2))}
+
+function adaptive(C){
+ const a=(x,m)=>{if(!x)throw Error(m)};
+ a(C.samplingInterval(0,0,false)===125,"idle interval");
+ a(C.samplingInterval(10,12000,false)===30,"chest burst");
+ a(C.samplingInterval(13000,12000,true)===30,"active reward burst");
+ a(C.samplingInterval(13000,12000,false)===125,"return to idle");
+ let snapshots=0,jobs=[];const t=new C.Tracker({onOCR:j=>jobs.push(j)}),mask=new Uint8Array(3000);mask[0]=1;
+ const o={kind:"complete",mask,width:40,snapshot:()=>{snapshots++;return {test:true}}};
+ t.observe(o,100);for(let i=1;i<=20;i++)t.observe(o,100+i*33);t.observe({kind:"other"},2500);
+ a(snapshots===1&&jobs.length===1,"21 repeated fast frames retain one snapshot and one OCR job");
+ const names=["蒼藍礦石塊","蒼藍輝礦石","白堊的扭曲雜物","白堊的妖異雜物"],qty=[7,2,4,3];
+ a(names.every((name,i)=>C.parseReward("獲得了"+name+" ×"+qty[i]+"！！",true)?.name===name),"distinct inventory item names");
+ return 6;
+}
+
+if(typeof module!=="undefined"&&require.main===module){require("../chest-core.js");const r=run(globalThis.DaphneChest);verify(r);console.log(JSON.stringify({...r,extra:extra(globalThis.DaphneChest),adaptive:adaptive(globalThis.DaphneChest)},null,2))}
