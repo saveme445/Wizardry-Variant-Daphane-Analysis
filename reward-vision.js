@@ -41,6 +41,14 @@ function goldGrammar(a,x,y,s){
  }return null;
 }
 function mask(a,x,y){const m=new Uint8Array(3000);let width=0;for(let j=0;j<10;j++)for(let i=0;i<300&&x+2*i+1<W;i++){const p=(y+2*j)*W+x+2*i;const bit=Math.max(a[p],a[p+1],a[p+W],a[p+W+1])>125?1:0;m[j*300+i]=bit;if(bit)width=Math.max(width,i+1)}return {mask:m,width}}
+function longReview(a,x,y,s){
+ for(const n of [...new Set(names.filter(k=>k.length>=12).map(k=>k.length))]){
+ const name=nameMatch(a,x+57,y,n);if(!name)continue;
+ for(const shift of [-1,0,1]){const q=x+170+(n-5)*19+shift,m=symbolScore(a,"times",q-15,y);if(m<SYMBOL_MIN)continue;
+ for(let d=1;d<=6;d++){const end=q+d*10+5,b=bangScore(a,end,y);if(end<365||b<.94||bangScore(a,end+19,y)>=SYMBOL_MIN)continue;const v=quantity(a,q,y,d);if(v)return {reviewOnly:true,candidateKnown:{name:name.k,qty:v.qty,method:"game-template",confidence:Math.round(100*Math.min(s,name.s,m,b,v.s))}}}
+ }
+ }return null;
+}
 function inspect(a){
  if(a.length!==W*H)return {kind:"other",score:-1};const {x,y,s}=align(a);if(s<PREFIX_MIN)return{kind:"other",score:s};
  const base={score:s,x,y,...mask(a,x,y),vision:true};
@@ -50,7 +58,7 @@ function inspect(a){
  let best=null;
  for(let n=1;n<=24;n++){const z=symbols(a,x,y,n);if(z){const score=Math.min(z.m,z.b);if(!best||score>best.score)best={...z,score,implicit:false}}
  const b=ending(a,x+57+19*n+4,y);if(b>=SYMBOL_MIN&&(!best||b>best.score))best={n,b,score:b,implicit:true,end:x+57+19*n+33}}
- if(!best)return{...base,kind:"partial"};
+ if(!best){const review=longReview(a,x,y,s);return review?{...base,kind:"complete",...review}:{...base,kind:"partial"}};
  const name=nameMatch(a,x+57,y,best.n),parts={nameX:x+57,nameW:best.n*19,qtyX:best.q||0,qtyW:best.implicit?0:best.d*10,digits:best.implicit?0:best.d,implicit:best.implicit,y,h:20,end:best.end};
  if(name){const v=best.implicit?{qty:1,s:1}:quantity(a,best.q,y,best.d);if(v)return{...base,kind:"known",parts,known:{name:name.k,qty:v.qty,method:"game-template",confidence:Math.round(100*Math.min(s,name.s,best.score,v.s))}}}
  return{...base,kind:"complete",parts,nameHint:name?.k||null};
