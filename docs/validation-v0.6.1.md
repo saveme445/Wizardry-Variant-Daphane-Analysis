@@ -1,0 +1,20 @@
+# v0.6.1-alpha — open-vocabulary recovery and native-resolution evidence
+
+## Fixed source evidence
+Reopened the original 80-crop fixture, v0.6.0 geometry results, actual Edge v5/v6 comparison and v0.6.0 reanalysis. The remaining errors are two events with 雪兜鳥羽冠→雪兕烏羽冠 and one with 治癒秘藥→治炮秘藥. Both frames of each event contain the same error. The previous best general OCR result remains 74/80 exact frames, 37/40 exact events (offline reanalysis), not 100%.
+
+## Generic character experiments (no item-specific replacement)
+Use only v6 outputs with line score >=0.94 as pseudo-labels for font calibration: 396 glyph observations, 43 unique characters. Fit one font/size/blur/global position per font against the per-character median crop. Six installed font styles evaluated. Noto Serif CJK TC Bold ranked first (mean NCC 0.8249), regular second (0.8174). Render every mapped Han glyph in U+3400–U+9FFF from each of those fonts (27,584 glyphs each), then rank by normalized correlation on 60 lower-confidence glyph observations excluded from calibration. These are glyph observations, not independent characters or events.
+- Bold: 46/60 top-1 correct, 54/60 top-10; 6/10 original wrong glyph observations recovered in top-1. Recovered 鳥 and 癒, not 兜; 兜 true rank 71–100.
+- Regular: 46/60 top-1 correct, 52/60 top-10; 4/10 original wrong glyph observations recovered in top-1.
+- Native Tesseract PSM10, chi_tra/HanT/jpn, inverted grayscale/contrast: 360 attempts on those 60 glyphs. Best configuration 15/60 exact. All six configurations recovered 0/10 originally wrong glyph observations.
+These diagnostic experiments do not improve the accepted event total. Do not automatically replace OCR text with nearest font glyphs. No new item templates, named correction rules or fonts committed. No independent holdout accuracy claim.
+
+## Production changes
+Retain the original source resolution for OCR crops when source pixels are at least 1.15x canonical dimensions in both directions; otherwise keep existing canonical preprocessing. Grammar and known-template recognition remain unchanged. The raw higher-resolution crop cannot recreate information absent from the three existing 1602x932 recordings. On an OCR failure or queue drop, try to save up to two segmented local name/quantity crop pairs (bounded per image), including field metadata, into the unread record, so future reprocessing need not require replay or new recording. This applies only where structured crop evidence is available. Existing explicit save/export workflow remains; no automatic transmission of images. Browser localStorage quota can limit archive saving; export JSON as fallback. Evidence failures never change unread into accepted. No live browser run yet.
+
+## Stronger recognition-only benchmark
+Added tools/recognition-only.py: use the existing dictionary-free grammar geometry, independently crop names and numeric fields, use PaddleOCR TextRecognition directly (without running text detection again), test PP-OCRv6_medium_rec and chinese_cht_PP-OCRv3_mobile_rec, raw/invert/contrast and OpenCC traditional conversion. Expected labels used only in evaluation. Optional geometry-only and local model source selection. Model installation/weights unavailable in this environment (DNS resolution failures for CDN, HuggingFace and BOS); actual new model inference and native script integration not executed. This is a reproducible test path, not an accuracy result or production engine switch.
+
+## Tests
+Actual JS source tested: legacy 1602x932 crop dimensions, 2x native source coordinate mapping including client-only layout, evidence size/count limits, preserve evidence for unresolved records, confirmed records do not retain evidence, encoding failure stays unread, syntax, DOM references, aggregate-only worker compatibility (v0.6.0/v0.6.1). Production reward-vision.js unchanged by SHA; no new full-video or Edge E2E run claimed. No GitHub Actions, no private video/crops uploaded. 100% open-vocabulary accuracy remains unresolved.
