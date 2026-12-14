@@ -1,7 +1,7 @@
 /* Daphne chest recorder. No timers for farming efficiency in this milestone. */
 (function(root){
 "use strict";
-const VERSION="0.4.2-alpha", WIDTH=310, HEIGHT=23, LINE_W=300, LINE_H=10;
+const VERSION="0.4.3-alpha", WIDTH=310, HEIGHT=23, LINE_W=300, LINE_H=10;
 const PREFIX="000000055cb403371a4037f8e4003f1a6083f18c087d88c08118a4083388c180008800";
 const RAW=[
 ["白堊的爪牙",45,112,76,"000000000000000000000000000055cb4030c07c2403806000000000371a4031887c75970080004618067f8e400318a65d960c8000c018043f1a608308bc59960da1e0c808043f18c083183857960180c0ce00047d88c083083051168381e2c60004118a408318345136c68000c200003388c18318325326418000d008040008800000000200000000000000"],
@@ -19,7 +19,12 @@ function dice(a,aw,b,bw,start,end,ax=0,ay=0,bx=0,by=0){
  const u=a[(ay+y)*aw+ax+x]||0,v=b[(by+y)*bw+bx+x]||0;denom+=u+v;hit+=u&v
  }return denom?2*hit/denom:0
 }
-function poolRGBA(data,w,h){const a=new Uint8Array((w>>1)*(h>>1));for(let y=0;y<h-1;y+=2)for(let x=0;x<w-1;x+=2){let max=0;for(let j=0;j<2;j++)for(let i=0;i<2;i++){const k=((y+j)*w+x+i)*4;max=Math.max(max,.299*data[k]+.587*data[k+1]+.114*data[k+2])}a[(y>>1)*(w>>1)+(x>>1)]=max>125?1:0}return a}
+function poolRGBA(data,w,h){
+ const ow=w>>1,a=new Uint8Array(ow*(h>>1)),stride=w*4;
+ const bright=k=>.299*data[k]+.587*data[k+1]+.114*data[k+2]>125;
+ for(let y=0,i=0;y<h-1;y+=2){let k=y*stride;for(let x=0;x<w-1;x+=2,k+=8,i++)a[i]=bright(k)||bright(k+4)||bright(k+stride)||bright(k+stride+4)?1:0}
+ return a
+}
 function align(a,w=WIDTH,h=HEIGHT){let best={score:0,x:6,y:6};for(let y=1;y<=Math.min(11,h-10);y++)for(let x=1;x<=Math.min(11,w-28);x++){const score=dice(a,w,prefix,28,0,28,x,y);if(score>best.score)best={score,x,y}}return best}
 function lineFrom(a,w,x,y){const out=new Uint8Array(LINE_W*LINE_H);for(let r=0;r<10;r++)for(let c=0;c<LINE_W&&x+c<w;c++)out[r*LINE_W+c]=a[(y+r)*w+x+c];return out}
 function rightEdge(a){for(let x=LINE_W-1;x>=0;x--)for(let y=0;y<10;y++)if(a[y*LINE_W+x])return x+1;return 0}
