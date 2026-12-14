@@ -6,10 +6,10 @@ const int=(x,max=100000000)=>Number.isSafeInteger(x)&&x>=0&&x<=max;
 const text=(x,max)=>typeof x==="string"&&x.length>0&&x.length<=max&&!/[\u0000-\u001f\u007f]/.test(x);
 const DIAG=new Set("page_loaded data_reset capture_surface capture_label capture_verified capture_rejected capture_stopped capture_ended capture_muted capture_unmuted session_start capture_size session_end chest_summary burst_summary capture_health trap_seen chest_open chest_close reward_recorded reward_unread reward_queued ocr_drop ocr_completed ocr_failed record_start record_stop record_error new_run replay_start js_error promise_error vision_error".split(" "));
 export function validate(p){
- if(!exact(p,["id","sessionId","revision","version","counts","items","diagnostics"])||typeof p.id!=="string"||!UUID.test(p.id)||typeof p.sessionId!=="string"||!UUID.test(p.sessionId)||!int(p.revision)||p.revision<1||!["0.4.6-alpha","0.5.0-alpha","0.5.1-alpha"].includes(p.version))return false;
- if(!exact(p.counts,["chests","items","unread"])||!Object.values(p.counts).every(x=>int(x))||!Array.isArray(p.items)||p.items.length>250||!isObj(p.diagnostics))return false;
+ if(!exact(p,["id","sessionId","revision","version","counts","items","diagnostics"])||typeof p.id!=="string"||!UUID.test(p.id)||typeof p.sessionId!=="string"||!UUID.test(p.sessionId)||!int(p.revision)||p.revision<1||!["0.4.6-alpha","0.5.0-alpha","0.5.1-alpha","0.5.2-alpha"].includes(p.version))return false;
+ if(!exact(p.counts,p.version==="0.5.2-alpha"?["chests","items","unread","gold"]:["chests","items","unread"])||!Object.values(p.counts).every(x=>int(x))||!Array.isArray(p.items)||p.items.length>250||!isObj(p.diagnostics))return false;
  const names=new Set();let total=0;
- for(const x of p.items){if(!exact(x,["name","qty","locations"])||!text(x.name,80)||names.has(x.name)||!int(x.qty)||x.qty<1||!Array.isArray(x.locations)||x.locations.length>25||!x.locations.every(y=>text(y,80)))return false;names.add(x.name);total+=x.qty}
+ for(const x of p.items){if(!exact(x,["name","qty","locations"])||!text(x.name,80)||names.has(x.name)||(p.version==="0.5.2-alpha"&&x.name==="金幣")||!int(x.qty)||x.qty<1||!Array.isArray(x.locations)||x.locations.length>25||!x.locations.every(y=>text(y,80)))return false;names.add(x.name);total+=x.qty}
  if(total!==p.counts.items||Object.keys(p.diagnostics).length>DIAG.size||!Object.entries(p.diagnostics).every(([k,v])=>DIAG.has(k)&&int(v)))return false;
  return true
 }
