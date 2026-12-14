@@ -40,7 +40,7 @@ function finishAutoReport(){if(!reportCapture)return;stageReport();reporter.flus
 function exitReport(){if(!$("autoReport").checked)return;stageReport();reporter.exit()}
 $("clearPendingReports").onclick=()=>{if(confirm("停止自動回報，並清除尚未送達的本機文字回報？已送達的資料不受影響。")){$("autoReport").checked=false;$("autoReport").onchange()}};
 reporter.rows();consentStatus();
-$("recordFolder").onclick=async()=>{
+$("recordFolder").onclick=async()=>{if(locked())return;
  if(!window.showDirectoryPicker){$("recordLocation").textContent="此瀏覽器不支援直接選擇資料夾；請在瀏覽器設定開啟下載前詢問保存位置。錄影仍可下載。";return}
  try{recordDirectory=await window.showDirectoryPicker({id:"daphne-recordings",mode:"readwrite",startIn:"videos"});$("recordLocation").textContent="本次頁面錄影資料夾："+recordDirectory.name}catch(e){if(e.name!=="AbortError")$("recordLocation").textContent="無法選擇資料夾；可使用下載功能。"}
 };
@@ -49,17 +49,17 @@ const recorder=new DaphneRecorder.LocalTestRecorder({
  onLog:diag,
  onFile:async(blob,info)=>{
   if(recordingURL)URL.revokeObjectURL(recordingURL);
-  recordingInfo=info;const matching=testSessions.find(x=>x.base===info.base);if(matching)matching.recording={...info};recordingURL=URL.createObjectURL(blob);
+  recordingInfo=info;const matching=testSessions.find(x=>x.base===info.base);if(matching){matching.recording={...info};(matching.recordings??=[]).push({...info})}recordingURL=URL.createObjectURL(blob);
   const a=$("recordDownload");a.href=recordingURL;a.download=info.filename;a.hidden=false;
   recordSaving=true;updateButtons();
-   try{if(recordDirectory){const file=await recordDirectory.getFileHandle(info.filename,{create:true});const out=await file.createWritable();try{await out.write(blob);await out.close()}catch(e){await out.abort().catch(()=>{});throw e}$("recordLocation").textContent="已保存："+recordDirectory.name+"/"+info.filename}else{a.click();$("recordLocation").textContent="已請求下載："+info.filename+"；位置依瀏覽器下載設定，亦可再次手動下載。"}}catch{$("recordLocation").textContent="指定資料夾保存失敗；請按下載本次錄影。"}finally{recordSaving=false;updateButtons()}
+   try{if(recordDirectory){const file=await recordDirectory.getFileHandle(info.filename,{create:true});const out=await file.createWritable();try{await out.write(blob);await out.close()}catch(e){await out.abort().catch(()=>{});throw e}$("recordLocation").textContent="已保存第 "+info.segment+" 段："+recordDirectory.name+"/"+info.filename;return true}else{a.click();$("recordLocation").textContent="已請求下載："+info.filename+"；亦可再次手動下載。";return true}}catch{$("recordLocation").textContent="指定資料夾保存失敗；請按下載最後一段錄影。";return false}finally{recordSaving=false;updateButtons()}
  }
 });
 try{$("recordOpt").checked=localStorage.getItem("daphne-test-record-opt")==="yes"}catch{}
 $("recordOpt").onchange=()=>{try{localStorage.setItem("daphne-test-record-opt",$("recordOpt").checked?"yes":"no")}catch{};if(!$("recordOpt").checked&&recorder.job)recorder.stop("normal")};
 
 function locked(){return !!(mode||pending||stream||busy||queue.length||recorder.job||recordSaving)}
-function updateButtons(){for(const id of ["reset","saveClear","archiveLoad","archiveDelete","export","capture","replay"])$(id).disabled=locked();$("stop").disabled=!mode&&!pending&&!stream&&!recorder.job;$("newRun").disabled=!!pending||busy||queue.length>0||recordSaving||!!tracker.current}
+function updateButtons(){for(const id of ["reset","saveClear","archiveLoad","archiveDelete","export","capture","replay"])$(id).disabled=locked();$("stop").disabled=!mode&&!pending&&!stream&&!recorder.job;$("recordFolder").disabled=locked();$("newRun").disabled=!!pending||busy||queue.length>0||recordSaving||!!tracker.current}
 function snapshot(){return {schema:"daphne-chest-v045",version:build,workspaceId,events:serial(),run:runNumber,map:tracker.map,mapSource:tracker.mapSource}}
 function testExport(){return {...snapshot(),validation:{schema:"daphne-live-validation-v1",exportedAt:new Date().toISOString(),browser:/Edg\//.test(navigator.userAgent)?"Edge":/Firefox\//.test(navigator.userAgent)?"Firefox":/Chrome\//.test(navigator.userAgent)?"Chrome":/Safari\//.test(navigator.userAgent)?"Safari":"Other",captures:testSessions.map(x=>({...x})),diagnosticCounts:{...pageCounts}}}}
 function downloadJSON(data,name){const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
@@ -188,7 +188,7 @@ $("capture").onclick=async()=>{
  if(!method){diag("capture_label",/^window:/i.test(t.label)?"opaque":"unverified");tmp=document.createElement("video");tmp.muted=true;tmp.playsInline=true;tmp.srcObject=s;await tmp.play();await waitFrame(tmp,token);let timer;try{method=await Promise.race([verifyVisual(tmp,token),new Promise((_,r)=>{timer=setTimeout(()=>r(Error("verify_timeout")),90000)})])}finally{clearTimeout(timer)}}
  if(epoch!==token){s.getTracks().forEach(t=>t.stop());return}if(!method)throw Error("visual_no_match");if(t.readyState!=="live")throw Error("no_frame");
  pending=null;stream=s;video.srcObject=s;await video.play();await waitFrame(video,token);if(epoch!==token)return;
- if(tracker.events.some(e=>e.run===runId()&&e.captureMode==="file")){tracker.nextRun("R"+String(++runNumber).padStart(3,"0"),normalizeMap($("map").value))}setMap($("map").value,tracker.mapSource==="legacy-unverified"?"legacy-unverified":"manual");mode="live";recordingInfo=null;startSession();diag("capture_verified",method);beginAutoReport();if($("recordOpt").checked)recorder.start(s,{session:sid,build,base:session.base,run:runId()});
+ if(tracker.events.some(e=>e.run===runId()&&e.captureMode==="file")){tracker.nextRun("R"+String(++runNumber).padStart(3,"0"),normalizeMap($("map").value))}setMap($("map").value,tracker.mapSource==="legacy-unverified"?"legacy-unverified":"manual");mode="live";recordingInfo=null;startSession();diag("capture_verified",method);beginAutoReport();if($("recordOpt").checked)recorder.start(s,{session:sid,build,base:session.base,run:runId()},{rotate:!!recordDirectory});
  t.onended=()=>{if(stream===s){diag("capture_ended","");stop("擷取中斷")}};t.onmute=()=>{if(stream===s){diag("capture_muted","");tracker.stop(tracker.lastAt);$("captureStatus").textContent="視窗暫時不可用"}};t.onunmute=()=>{if(stream===s){diag("capture_unmuted","");$("captureStatus").textContent="遊戲視窗恢復"}};
  $("captureStatus").textContent="已鎖定遊戲視窗，自動記錄寶箱";render();void startProcessor(t);pump();
  }catch(e){if(s)s.getTracks().forEach(t=>t.stop());if(epoch===token){const codes=["unsupported","not_window","visual_no_match","ocr_unavailable","verify_timeout","no_frame","cancelled"];const code=codes.includes(e.message)?e.message:stage==="picker"?(["NotAllowedError","NotReadableError","AbortError"].includes(e.name)?e.name:"picker_error"):"verification_error";diag("capture_rejected",code);stop(code==="unsupported"?"此瀏覽器不支援遊戲視窗擷取；可改用桌面 Edge／Chrome 或離線影片。":code==="not_window"?"請選擇遊戲視窗（不是整個螢幕或瀏覽器分頁）；若瀏覽器未提供視窗類型，請改用桌面 Edge／Chrome。":"擷取未開始："+code+"。匿名視窗請保持遊戲標題列可見。")}}finally{if(tmp)tmp.srcObject=null}
