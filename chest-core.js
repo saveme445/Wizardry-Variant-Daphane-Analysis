@@ -1,7 +1,7 @@
 /* Daphne chest recorder. No timers for farming efficiency in this milestone. */
 (function(root){
 "use strict";
-const VERSION="0.6.1-alpha", WIDTH=310, HEIGHT=23, LINE_W=300, LINE_H=10;
+const VERSION="0.6.2-alpha", WIDTH=310, HEIGHT=23, LINE_W=300, LINE_H=10;
 const PREFIX="000000055cb403371a4037f8e4003f1a6083f18c087d88c08118a4083388c180008800";
 const RAW=[
 ["白堊的爪牙",45,112,76,"000000000000000000000000000055cb4030c07c2403806000000000371a4031887c75970080004618067f8e400318a65d960c8000c018043f1a608308bc59960da1e0c808043f18c083183857960180c0ce00047d88c083083051168381e2c60004118a408318345136c68000c200003388c18318325326418000d008040008800000000200000000000000"],
@@ -95,6 +95,12 @@ class Tracker{
   if(decision.value){m.value={...decision.value};m.status="recorded";this.onLog("reward_recorded","ocr")}
   else{m.status="unread";m.value=null;m.reviewCandidates=decision.candidates;try{const evidence=typeof evidenceFactory==="function"?evidenceFactory():null;if(Array.isArray(evidence)&&evidence.length)m.ocrEvidence=evidence.slice(0,2)}catch{}this.onLog("reward_unread","ocr")}
   this.emit()
+ }
+ acceptRecovery(id){
+ const m=this.events.flatMap(e=>e.messages).find(x=>x.id===id);if(!m||m.status!=="unread"||!m.recovery?.proposal)return false;
+ const p=m.recovery.proposal,v=parseReward("獲得了"+p.name+"x"+p.qty+"!!",true);
+ if(!v||v.name!==p.name||v.qty!==p.qty||!Number.isSafeInteger(p.qty))return false;
+ m.value={...v,method:"manual-recovery",confidence:p.confidence};m.status="recorded";m.recovery.confirmedAt=new Date().toISOString();this.onLog("reward_recovery_confirmed","");this.emit();return true
  }
  stop(at=this.lastAt){this.close(at,"stop")}
  nextRun(run,map){this.stop();this.run=run;this.map=map;this.mapSource=map==="未確認地圖"?"unknown":"manual";this.trapAt=-Infinity;this.trapOn=false;this.lastReward=-Infinity}
