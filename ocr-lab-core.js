@@ -19,5 +19,13 @@ function evaluate(samples,outputs){const lookup=new Map(outputs.map(o=>[o.id+":"
  return{frames:rows.length,processed:rows.filter(r=>r.error!=="not-run").length,exactFrames:rows.filter(r=>r.correct).length,events:g.size,exactEvents,wrongEvents,unresolved,rows};
 }
 function readingOrder(items){const q=items.map(o=>{const p=o.poly||[],xs=p.map(v=>v[0]),ys=p.map(v=>v[1]);return{text:String(o.text||""),x:Math.min(...xs),y:ys.reduce((a,b)=>a+b,0)/Math.max(1,ys.length),h:Math.max(...ys)-Math.min(...ys)}});q.sort((a,b)=>a.y-b.y);const lines=[];for(const t of q){let line=lines.find(l=>Math.abs(l.y-t.y)<Math.max(8,Math.min(l.h,t.h)*.5));if(!line){line={y:t.y,h:t.h,items:[]};lines.push(line)}line.items.push(t)}return lines.map(l=>l.items.sort((a,b)=>a.x-b.x).map(t=>t.text).join("")).join("\n")}
-root.DaphneOCRLab={normalize,parse,validatePack,evaluate,readingOrder};
+function editDistance(a,b){a=Array.from(a);b=Array.from(b);let row=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){let next=[i];for(let j=1;j<=b.length;j++)next[j]=Math.min(row[j]+1,next[j-1]+1,row[j-1]+(a[i-1]===b[j-1]?0:1));row=next}return row[b.length]}
+function breakdown(e){
+ let names=0,quantities=0,parsed=0,edits=0,chars=0;const perItem=new Map();
+ for(const r of e.rows){const k=r.expected.name;if(!perItem.has(k))perItem.set(k,{name:k,frames:0,exact:0,parsed:0,outputs:new Set()});const x=perItem.get(k);x.frames++;if(r.correct)x.exact++;if(r.raw)x.outputs.add(r.raw);
+ if(r.parsed){parsed++;x.parsed++;names+=Number(r.parsed.name===r.expected.name);quantities+=Number(r.parsed.qty===r.expected.qty);edits+=editDistance(r.parsed.name,r.expected.name);chars+=Array.from(r.expected.name).length}}
+ return{parsedFrames:parsed,exactNames:names,exactQuantities:quantities,nameCERParsed:chars?edits/chars:null,perItem:Array.from(perItem.values(),x=>({...x,outputs:[...x.outputs]}))}
+}
+function compareRuns(samples,runs){return runs.map(r=>{const evaluation=evaluate(samples,r.outputs||[]);return{metadata:r.metadata,evaluation,breakdown:breakdown(evaluation)}})}
+root.DaphneOCRLab={normalize,parse,validatePack,evaluate,readingOrder,editDistance,breakdown,compareRuns};
 })(globalThis);
