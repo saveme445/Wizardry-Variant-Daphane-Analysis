@@ -13,7 +13,7 @@ function validatePack(pack){
  const groups=new Map();for(const s of pack.samples){if(typeof s.id!=="string"||!/^v\d{2}e\d{2}$/.test(s.id)||![0,1].includes(s.frame)||!Number.isFinite(s.time)||typeof s.expected?.name!=="string"||s.expected.name.length>40||!Number.isSafeInteger(s.expected.qty)||s.expected.qty<1||s.expected.qty>999999||typeof s.png!=="string"||s.png.length>250000||!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(s.png))return false;if(!groups.has(s.id))groups.set(s.id,[]);groups.get(s.id).push(s)}
  return [...groups.values()].every(g=>g.length===2&&g[0].frame!==g[1].frame&&g[0].time!==g[1].time&&g[0].expected.name===g[1].expected.name&&g[0].expected.qty===g[1].expected.qty);
 }
-function evaluate(samples,outputs){const lookup=new Map(outputs.map(o=>[o.id+":"+o.frame,o])),rows=samples.map(s=>{const o=lookup.get(s.id+":"+s.frame),parsed=o&&!o.error?parse(o.raw):null;return{id:s.id,frame:s.frame,time:s.time,expected:s.expected,raw:o?.raw??"",parsed,correct:!!parsed&&parsed.name===s.expected.name&&parsed.qty===s.expected.qty,ms:o?.ms??null,error:o?.error??(o?null:"not-run"),details:o?.details??null}});
+function evaluate(samples,outputs){const lookup=new Map(outputs.map(o=>[o.id+":"+o.frame,o])),rows=samples.map(s=>{const o=lookup.get(s.id+":"+s.frame),parsed=o&&!o.error?parse(o.candidateRaw??o.raw):null;return{id:s.id,frame:s.frame,time:s.time,expected:s.expected,raw:o?.raw??"",candidateRaw:o?.candidateRaw??null,parsed,correct:!!parsed&&parsed.name===s.expected.name&&parsed.qty===s.expected.qty,ms:o?.ms??null,error:o?.error??(o?null:"not-run"),details:o?.details??null}});
  const g=new Map();for(const r of rows){if(!g.has(r.id))g.set(r.id,[]);g.get(r.id).push(r)}
  let exactEvents=0,wrongEvents=0,unresolved=0;for(const a of g.values()){const [x,y]=a;if(a.length===2&&x.parsed&&y.parsed&&x.parsed.name===y.parsed.name&&x.parsed.qty===y.parsed.qty){if(x.correct&&y.correct)exactEvents++;else wrongEvents++}else unresolved++}
  return{frames:rows.length,processed:rows.filter(r=>r.error!=="not-run").length,exactFrames:rows.filter(r=>r.correct).length,events:g.size,exactEvents,wrongEvents,unresolved,rows};
@@ -26,6 +26,26 @@ function breakdown(e){
  if(r.parsed){parsed++;x.parsed++;names+=Number(r.parsed.name===r.expected.name);quantities+=Number(r.parsed.qty===r.expected.qty);edits+=editDistance(r.parsed.name,r.expected.name);chars+=Array.from(r.expected.name).length}}
  return{parsedFrames:parsed,exactNames:names,exactQuantities:quantities,nameCERParsed:chars?edits/chars:null,perItem:Array.from(perItem.values(),x=>({...x,outputs:[...x.outputs]}))}
 }
-function compareRuns(samples,runs){return runs.map(r=>{const evaluation=evaluate(samples,r.outputs||[]);return{metadata:r.metadata,evaluation,breakdown:breakdown(evaluation)}})}
-root.DaphneOCRLab={normalize,parse,validatePack,evaluate,readingOrder,editDistance,breakdown,compareRuns};
+
+function nameCandidate(raw,g,convert,segmented=false){
+ if(!g||g.kind!=="item"||!g.parts)return null;
+ const t=normalize(convert(String(raw||"")));let name=t;
+ if(!segmented){const m=t.match(/^獲得了(.+?)(?:[xX]\d+)?!{1,2}$/u);if(!m)return null;name=m[1]}
+ if(Array.from(name).length!==g.parts.nameW/19||!/^[\p{Script=Han}]+$/u.test(name))return null;
+ return name;
+}
+function geometryCandidate(raw,g,convert,segmented=false,qtyOverride=null){
+ if(!g)return null;const qty=g.qty??qtyOverride;
+ if(!Number.isSafeInteger(qty)||qty<1||qty>999999)return null;
+ if(g.kind==="currency")return "獲得了"+qty+"金幣!!";
+ const name=nameCandidate(raw,g,convert,segmented);return name?"獲得了"+name+"x"+qty+"!!":null;
+}
+// Diagnostic only: threshold chosen on this development set, not calibrated.
+function selective(e){const groups=new Map();for(const r of e.rows){if(!groups.has(r.id))groups.set(r.id,[]);groups.get(r.id).push(r)}
+ let accepted=0,correct=0,wrong=0;const records=[];for(const [id,a] of groups){const [x,y]=a;const scores=a.map(r=>Number(r.details?.nameScore));const same=a.length===2&&x.parsed&&y.parsed&&x.parsed.name===y.parsed.name&&x.parsed.qty===y.parsed.qty;const pass=!!same&&scores.every(Number.isFinite)&&Math.min(...scores)>=.90&&Math.max(...scores)>=.92;
+ if(pass){accepted++;if(x.correct&&y.correct)correct++;else wrong++}records.push({id,accepted:pass,scores,reason:pass?"agreement+score":same?"low-score":"missing-or-conflicting"})}
+ return{accepted,correct,wrong,unresolved:groups.size-accepted,records}
+}
+function compareRuns(samples,runs){return runs.map(r=>{const evaluation=evaluate(samples,r.outputs||[]);return{metadata:r.metadata,evaluation,breakdown:breakdown(evaluation),selective:selective(evaluation)}})}
+root.DaphneOCRLab={normalize,parse,validatePack,evaluate,readingOrder,editDistance,breakdown,compareRuns,nameCandidate,geometryCandidate,selective};
 })(globalThis);
