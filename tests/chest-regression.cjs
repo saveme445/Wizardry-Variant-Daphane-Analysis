@@ -39,4 +39,13 @@ function adaptive(C){
  return 6;
 }
 
-if(typeof module!=="undefined"&&require.main===module){require("../chest-core.js");const r=run(globalThis.DaphneChest);verify(r);console.log(JSON.stringify({...r,extra:extra(globalThis.DaphneChest),adaptive:adaptive(globalThis.DaphneChest)},null,2))}
+
+function itemTotals(C){
+ const m=(name,qty,status="recorded")=>({status,value:{name,qty}});
+ const es=[{map:"白堊狼穴 B2F",messages:[m("XX雜物",2),m("XXA雜物",99,"unread")]},{map:"白堊狼穴 B3F",messages:[m("XX雜物",3),m("XXA雜物",15)]},{map:"白堊狼穴 B3F",messages:[m("XXA雜物",1)]}];
+ const x=C.itemSummary(es),y=C.itemSummary(es.slice(1));
+ if(x[0].qty!==5||x[0].locations.length!==2||x[1].qty!==16||x[1].locations.length!==1||y[0].qty!==3||C.itemSummary([]).length)throw Error("item summary regression");
+ return 6;
+}
+
+if(typeof module!=="undefined"&&require.main===module){require("../chest-core.js");const r=run(globalThis.DaphneChest);verify(r);console.log(JSON.stringify({...r,extra:extra(globalThis.DaphneChest),adaptive:adaptive(globalThis.DaphneChest),itemTotals:itemTotals(globalThis.DaphneChest)},null,2))}
