@@ -26,3 +26,9 @@ Repository Settings > Pages > Build and deployment > Source: Deploy from a branc
 - 正確視窗驗證、非遊戲拒絕、擷取中斷不計入正式時間。
 - 寶箱事件 precision/recall、名稱與數量 exact match、重複計數、移動與戰鬥時間誤差分開報告。
 - 逐角色 SP/MP/HP/EXP、樓層追蹤、AFK、營地跨旅途、雲端同意/去重/權限/統計與排行驗收後才開放社群資料。
+
+## v0.3.1-alpha 修正與驗收（取代舊版匿名標籤拒絕規則）
+- 已知故障：displaySurface=window 但 track label 為匿名 ID，v0.3-alpha 誤拒。新版先檢查 window 類型；名稱不可辨識時，以本機 OCR 驗證標題列、登入標誌或白堊狼穴地圖標題，未匹配仍拒絕。這不是 OS 執行程序驗證。
+- 原影片 50 秒標題列裁切、放大四倍後以原生 Tesseract eng psm7 讀出 WizardryVariantsDaphne；瀏覽器內 Tesseract.js 仍待實測。名稱/地圖文字匹配六個斷言通過，兩頁 JavaScript 語法通過，回報資料白名單五個斷言通過。
+- 新增本機診斷隊列及一鍵預填 GitHub Issue；自動同步需在 report.html 選用限定 repository 的 Issues write fine-grained token 並保持頁面開啟。token 僅記憶體、不進原始碼或日誌。每 30 秒批次送出至公開 Issue #1，網路未確認成功時保留資料；模糊失敗可能重複批次。公開回報不含圖像、原始 OCR、視窗標籤或玩家資料。
+- 實際驗收：重新整理固定入口確認 v0.3.1-alpha；先選記事本（拒絕），再選 Daphne 視窗（驗證成功），若匿名且未辨識，保持白堊狼穴大地圖畫面再試。無需手寫說明，使用一鍵回報並提交，或啟用自動同步。GitHub Pages 新版可達性及實機自動上傳未驗證。
