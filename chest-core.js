@@ -1,7 +1,7 @@
 /* Daphne chest recorder. No timers for farming efficiency in this milestone. */
 (function(root){
 "use strict";
-const VERSION="0.4.6-alpha", WIDTH=310, HEIGHT=23, LINE_W=300, LINE_H=10;
+const VERSION="0.5.0-alpha", WIDTH=310, HEIGHT=23, LINE_W=300, LINE_H=10;
 const PREFIX="000000055cb403371a4037f8e4003f1a6083f18c087d88c08118a4083388c180008800";
 const RAW=[
 ["白堊的爪牙",45,112,76,"000000000000000000000000000055cb4030c07c2403806000000000371a4031887c75970080004618067f8e400318a65d960c8000c018043f1a608308bc59960da1e0c808043f18c083183857960180c0ce00047d88c083083051168381e2c60004118a408318345136c68000c200003388c18318325326418000d008040008800000000200000000000000"],
@@ -51,8 +51,8 @@ class Tracker{
  constructor({onChange=()=>{},onOCR=()=>{},onLog=()=>{},run="R001",map="白堊狼穴 B3F"}={}){this.onChange=onChange;this.onOCR=onOCR;this.onLog=onLog;this.run=run;this.map=map;this.events=[];this.current=null;this.message=null;this.trapAt=-Infinity;this.trapOn=false;this.lastAt=0;this.lastReward=-Infinity;this.seq=0;this.messageSeq=0;this.pendingGap=false}
  emit(){this.onChange(this.events)}
  newChest(at){const e={id:"C"+String(++this.seq).padStart(3,"0"),run:this.run,map:this.map,origin:"unknown",source:at-this.trapAt<10000?"trap-confirmed":"unverified",captureMode:this.captureMode||"unknown",start:at,end:null,status:"open",messages:[]};this.current=e;this.events.push(e);this.message=null;this.onLog("chest_open",e.source);this.emit();return e}
- newMessage(at){const m={id:"M"+String(++this.messageSeq),at,status:"partial",value:null,raw:null,best:null};this.message=m;this.current.messages.push(m);return m}
- finishMessage(){const m=this.message;if(!m)return;if(m.status==="partial"){m.status="unread";this.onLog("reward_unread","partial")}else if(m.status==="candidate"){m.status="ocr_pending";this.onOCR({id:m.id,at:m.at,snapshot:m.best?.snapshot});this.onLog("reward_queued","ocr")}m.best=null;this.message=null;this.emit()}
+ newMessage(at){const m={id:"M"+String(++this.messageSeq),at,status:"partial",value:null,raw:null,best:null,provisional:null};this.message=m;this.current.messages.push(m);return m}
+ finishMessage(){const m=this.message;if(!m)return;if(m.status==="partial"){m.status="unread";this.onLog("reward_unread","partial")}else if(m.status==="candidate"){m.status="ocr_pending";this.onOCR({id:m.id,at:m.at,snapshot:m.best?.snapshot,snapshots:m.best?.snapshots||[]});this.onLog("reward_queued","ocr")}m.best=null;m.provisional=null;this.message=null;this.emit()}
  close(at,reason="gap"){if(!this.current)return;this.finishMessage();this.current.end=at;this.current.status=reason==="gap"?"observed_end":"interrupted";this.onLog("chest_close",this.current.status);this.current=null;this.pendingGap=false;this.emit()}
  observe(o,at){
  if(!Number.isFinite(at)||at<this.lastAt)return;this.lastAt=at;
@@ -65,22 +65,26 @@ class Tracker{
  let m=this.message;
  if(m){
  const same=m.value&&o.known&&key(m.value)===key(o.known);
- const changedKnown=m.value&&o.known&&!same;
+ const changedKnown=o.known&&((m.value&&!same)||(m.provisional&&m.provisional.key!==key(o.known)));
  const changedComplete=(m.status==="recorded"||m.status==="candidate")&&o.kind!=="partial"&&!same&&likeness(m.best?.mask,o.mask)<.77;
- const reset=(m.status==="recorded"||m.status==="candidate")&&o.kind==="partial"&&o.width<(m.best?.width||0)*.73;
+ const reset=(m.status==="recorded"||m.status==="candidate"||m.provisional)&&o.kind==="partial"&&o.width<(m.best?.width||0)*.73;
  if(changedKnown||changedComplete||reset){this.finishMessage();m=null}
  }
  if(!m)m=this.newMessage(at);
  if(o.known){
- if(m.status!=="recorded"){m.status="recorded";m.value={...o.known};this.onLog("reward_recorded","template");this.emit()}
+ if(m.status!=="recorded"){
+ const k=key(o.known),p=m.provisional;
+ if(!p||p.key!==k||at-p.last>400){m.provisional={key:k,count:1,last:at,confidence:o.known.confidence}}
+ else if(at>p.last){p.count++;p.last=at;p.confidence=Math.min(p.confidence,o.known.confidence)}
+ if(m.provisional.count>=2){m.status="recorded";m.value={...o.known,confidence:m.provisional.confidence};m.provisional=null;this.onLog("reward_recorded","template");this.emit()}
+ }
  m.best={mask:o.mask,width:o.width,snapshot:null};return
  }
  if(o.kind==="complete"&&m.status!=="recorded"){
- const firstComplete=m.status!=="candidate";m.status="candidate";
- if(firstComplete||!m.best||!m.best.snapshot||o.width>m.best.width+2||(o.width>=m.best.width&&likeness(m.best.mask,o.mask)<.93)){
-  const snapshot=typeof o.snapshot==="function"?o.snapshot():o.snapshot;
-  if(snapshot)m.best={mask:o.mask,width:o.width,snapshot};
- }
+ const firstComplete=m.status!=="candidate";m.status="candidate";m.provisional=null;
+ const old=m.best,compatible=old?.snapshot&&likeness(old.mask,o.mask)>=.90&&Math.abs(old.width-o.width)<=2;
+ if(firstComplete||!old?.snapshot||!compatible){const snapshot=typeof o.snapshot==="function"?o.snapshot():o.snapshot;if(snapshot)m.best={mask:o.mask,width:o.width,snapshot,snapshots:[snapshot],lastAt:at}}
+ else if(at>old.lastAt&&(old.snapshots?.length||0)<2){const snapshot=typeof o.snapshot==="function"?o.snapshot():o.snapshot;if(snapshot){old.snapshots=(old.snapshots||[old.snapshot]).concat(snapshot);old.lastAt=at}}
  }else if(m.status==="partial"&&(!m.best||o.width>=m.best.width))m.best={mask:o.mask,width:o.width,snapshot:null};
  }
  resolve(id,text,confidence,secondText="",secondConfidence=0){const m=this.events.flatMap(e=>e.messages).find(x=>x.id===id);if(!m||m.status!=="ocr_pending")return;const v=parseReward(text,true);m.raw=String(text||"").slice(0,250);const second=parseReward(secondText,true);if(v&&second&&v.name===second.name&&v.qty===second.qty&&confidence>=80&&secondConfidence>=80){m.value={...v,confidence:Math.round(Math.min(confidence,secondConfidence))};m.status="recorded";this.onLog("reward_recorded","ocr")}else{m.status="unread";m.value=v?{...v,confidence:Math.round(confidence)}:null;this.onLog("reward_unread","ocr")}this.emit()}
