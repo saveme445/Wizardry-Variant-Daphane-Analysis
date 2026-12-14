@@ -21,9 +21,18 @@ function render(){
  const es=tracker.events.filter(e=>$("runFilter").value==="all"||e.run===$("runFilter").value),p=C.pivot(es);
  $("chestCount").textContent=p.rows.length;$("itemCount").textContent=Object.values(p.totals).reduce((a,b)=>a+b,0);$("pendingCount").textContent=p.rows.reduce((a,b)=>a+b.unknown,0);
  $("runLabel").textContent="旅途 "+shortId(runId())+"｜"+tracker.map;
- const table=$("table");table.replaceChildren();const head=document.createElement("tr");for(const x of ["箱","趟","地圖","未讀",...p.names])cell(head,x,"th");table.append(head);
- for(const e of p.rows){const tr=document.createElement("tr");tr.title=(e.captureMode==="file"?"離線影片":e.captureMode==="live"?"實機":"未知")+"｜"+e.source+"｜"+e.status;for(const v of [shortId(e.id),shortId(e.run),e.map,e.unknown,...p.names.map(n=>e.items[n]??(e.unknown?"?":"—"))])cell(tr,v);table.append(tr)}
- const tr=document.createElement("tr");for(const x of ["合計","","",p.rows.reduce((s,e)=>s+e.unknown,0),...p.names.map(n=>p.totals[n])])cell(tr,x,"th");table.append(tr);
+ const table=$("table");table.replaceChildren();const head=document.createElement("tr");for(const x of ["地圖","箱","趟","物品"])cell(head,x,"th");table.append(head);
+ for(const e of p.rows){
+  const tr=document.createElement("tr");tr.title=(e.captureMode==="file"?"離線影片":e.captureMode==="live"?"實機":"未知")+"｜"+e.source+"｜"+e.status;
+  for(const v of [e.map,shortId(e.id),shortId(e.run)])cell(tr,v);
+  const loot=cell(tr,"");for(const [name,qty] of Object.entries(e.items)){const item=document.createElement("div");item.className="loot-line";const n=document.createElement("span"),q=document.createElement("span");n.textContent=name;q.textContent="×"+qty;item.append(n,q);loot.append(item)}
+  if(e.unknown||!Object.keys(e.items).length){const note=document.createElement("small");note.textContent=e.unknown?"未讀 "+e.unknown+" 筆":"尚無已辨識物品";loot.append(note)}table.append(tr)
+ }
+ if(!p.rows.length){const row=document.createElement("tr"),td=cell(row,"尚無寶箱紀錄");td.colSpan=4;table.append(row)}
+ const sum=$("itemSummary");sum.replaceChildren();const sh=document.createElement("tr");for(const x of ["物品","數目","出現地點"])cell(sh,x,"th");sum.append(sh);
+ const aggregate=C.itemSummary(es);for(const item of aggregate){const tr=document.createElement("tr");cell(tr,item.name);cell(tr,item.qty);cell(tr,item.locations.join("、"));sum.append(tr)}
+ if(!aggregate.length){const tr=document.createElement("tr"),td=cell(tr,"尚無已辨識物品");td.colSpan=3;sum.append(tr)}
+ const modes=new Set(es.map(e=>e.captureMode));$("summaryScope").textContent=($("runFilter").value==="all"?"全部旅途":"旅途 "+shortId($("runFilter").value))+"｜"+aggregate.length+" 種物品｜僅已辨識數量"+(modes.has("file")?"｜包含離線影片紀錄":"");
  const list=$("messages");list.replaceChildren();for(const e of [...es].reverse())for(const m of [...e.messages].reverse()){
  const row=document.createElement("div");row.className="message";const txt=document.createElement("span");txt.textContent="箱 "+shortId(e.id)+" · "+(m.status==="recorded"?m.value.name+" ×"+m.value.qty+" ["+(m.value.method==="manual"?"已修正":m.value.method==="template"?"模板候選":"OCR 候選")+"]":m.status==="ocr_pending"?"OCR 處理中":m.status==="partial"||m.status==="candidate"?"訊息顯示中":"未完整辨識"+(m.raw?"："+m.raw:""));row.append(txt);
  if(m.status==="recorded"||m.status==="unread"){const b=document.createElement("button");b.textContent="修正";b.onclick=()=>{const name=prompt("物品名稱（留空取消）",m.value?.name||"");if(!name?.trim())return;const raw=prompt("物品數量",String(m.value?.qty||1));if(raw===null)return;const qty=Number(raw);if(!Number.isSafeInteger(qty)||qty<1||qty>999999){alert("數量必須為正整數");return}m.value={name:name.normalize("NFKC").trim(),qty,method:"manual",confidence:null};m.status="recorded";diag("reward_corrected","");persist();render()};row.append(b)}list.append(row)
