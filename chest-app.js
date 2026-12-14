@@ -32,7 +32,7 @@ function consentStatus(){if(!$("autoReport").checked){$("reportStatus").textCont
 $("autoReport").onchange=()=>{try{localStorage.setItem(CONSENT,$("autoReport").checked?"yes":"no")}catch{}if(!$("autoReport").checked){reportCapture=false;reporter.purge()}else{consentStatus();if(mode==="live"){beginAutoReport();reporter.flush()}}};
 window.addEventListener("storage",e=>{if(e.key!==CONSENT)return;$("autoReport").checked=e.newValue==="yes";if(!$("autoReport").checked){reportCapture=false;reporter.purge()}else consentStatus()});
 function beginAutoReport(){if(!$("autoReport").checked)return;reportStartIndex=tracker.events.length;reportBaseline={...pageCounts};reportCapture=true;reporter.start();stageReport();reporter.flush();resetReportTimer()}
-function stageReport(){if(!reportCapture||!$("autoReport").checked)return;const live=tracker.events.slice(reportStartIndex).filter(e=>e.captureMode==="live"),p=C.pivot(live);const items=C.itemSummary(live).map(x=>({name:x.name,qty:x.qty,locations:x.locations}));const counts={chests:p.rows.length,items:Object.values(p.totals).reduce((a,b)=>a+b,0),unread:p.rows.reduce((a,b)=>a+b.unknown,0)};const diagnostics=Object.fromEntries(Object.entries(pageCounts).map(([k,v])=>[k,v-(reportBaseline[k]||0)]).filter(([k,v])=>v>0&&/^[a-z_]{1,40}$/.test(k)));reporter.stage({version:build,counts,items,diagnostics})}
+function stageReport(){if(!reportCapture||!$("autoReport").checked)return;const live=tracker.events.slice(reportStartIndex).filter(e=>e.captureMode==="live"),p=C.pivot(live);const items=C.itemSummary(live).map(x=>({name:x.name,qty:x.qty,locations:x.locations}));const counts={chests:p.rows.length,items:Object.values(p.totals).reduce((a,b)=>a+b,0),unread:p.rows.reduce((a,b)=>a+b.unknown,0),gold:p.gold};const diagnostics=Object.fromEntries(Object.entries(pageCounts).map(([k,v])=>[k,v-(reportBaseline[k]||0)]).filter(([k,v])=>v>0&&/^[a-z_]{1,40}$/.test(k)));reporter.stage({version:build,counts,items,diagnostics})}
 function finishAutoReport(){if(!reportCapture)return;stageReport();reporter.flush();if(!busy&&!queue.length)reportCapture=false}
 function exitReport(){if(!$("autoReport").checked)return;stageReport();reporter.exit()}
 $("clearPendingReports").onclick=()=>{if(confirm("停止自動回報，並清除尚未送達的本機文字回報？已送達的資料不受影響。")){$("autoReport").checked=false;$("autoReport").onchange()}};
@@ -80,14 +80,15 @@ function render(){
  const selected=$("runFilter").value||runId(),runs=[...new Set([runId(),...tracker.events.map(e=>e.run)])].sort();
  $("runFilter").replaceChildren(new Option("全部旅途","all"),...runs.map(r=>new Option(shortId(r),r)));$("runFilter").value=selected==="all"||runs.includes(selected)?selected:runId();
  const es=tracker.events.filter(e=>$("runFilter").value==="all"||e.run===$("runFilter").value),p=C.pivot(es);
- $("chestCount").textContent=p.rows.length;$("itemCount").textContent=Object.values(p.totals).reduce((a,b)=>a+b,0);$("pendingCount").textContent=p.rows.reduce((a,b)=>a+b.unknown,0);
+ $("chestCount").textContent=p.rows.length;$("itemCount").textContent=Object.values(p.totals).reduce((a,b)=>a+b,0);$("pendingCount").textContent=p.rows.reduce((a,b)=>a+b.unknown,0);$("goldCount").textContent=p.gold;
  $("runLabel").textContent="旅途 "+shortId(runId())+"｜"+tracker.map;
  const table=$("table");table.replaceChildren();const head=document.createElement("tr");for(const x of ["地圖","箱","趟","物品"])cell(head,x,"th");table.append(head);
  for(const e of p.rows){
   const tr=document.createElement("tr");tr.title=(e.captureMode==="file"?"離線影片":e.captureMode==="live"?"實機":"未知")+"｜"+e.source+"｜"+e.status;
   for(const v of [e.map,shortId(e.id),shortId(e.run)])cell(tr,v);
   const loot=cell(tr,"");for(const [name,qty] of Object.entries(e.items)){const item=document.createElement("div");item.className="loot-line";const n=document.createElement("span"),q=document.createElement("span");n.textContent=name;q.textContent="×"+qty;item.append(n,q);loot.append(item)}
-  if(e.unknown||!Object.keys(e.items).length){const note=document.createElement("small");note.textContent=e.unknown?"未讀 "+e.unknown+" 筆":"尚無已辨識物品";loot.append(note)}table.append(tr)
+  if(e.gold){const item=document.createElement("div");item.className="loot-line";item.textContent="金幣 "+e.gold;loot.append(item)}
+  if(e.unknown||(!e.gold&&!Object.keys(e.items).length)){const note=document.createElement("small");note.textContent=e.unknown?"未讀 "+e.unknown+" 筆":"尚無已辨識物品";loot.append(note)}table.append(tr)
  }
  if(!p.rows.length){const row=document.createElement("tr"),td=cell(row,"尚無寶箱紀錄");td.colSpan=4;table.append(row)}
  const sum=$("itemSummary");sum.replaceChildren();const sh=document.createElement("tr");for(const x of ["物品","數目","出現地點"])cell(sh,x,"th");sum.append(sh);
@@ -203,7 +204,7 @@ async function recognizeSnapshot(shot,variant){
  const r=await readOCR(shot.qty,variant,"0123456789");const q=String(r.data.text||"").normalize("NFKC").replace(/\s+/g,"");if(!/^[1-9][0-9]*$/.test(q)||q.length!==shot.digits||!name)return {text:"",conf:0};
  return {text:"獲得了"+name+"x"+q+"!!",conf:Math.min(nconf,confidence(r))}
 }
-function trustedName(name){return C.refs.some(r=>r.name===name)||Object.hasOwn(globalThis.DaphneRewardVision?.model||{},name)&&/[^\x00-\x7f]/.test(name)}
+function trustedName(name){return name==="金幣"||C.refs.some(r=>r.name===name)||Object.hasOwn(globalThis.DaphneRewardVision?.model||{},name)&&/[^\x00-\x7f]/.test(name)}
 async function processQueue(){if(busy||!queue.length)return;busy=true;const job=queue.shift();scheduleUpdate();try{
  const shots=job.snapshots||[];if(shots.length<2){tracker.resolve(job.id,"",0);diag("ocr_failed","");return}
  if(!globalThis.Tesseract)throw Error("ocr_unavailable");if(!worker){$("ocrState").textContent="首次載入繁體 OCR 字庫…";worker=await Tesseract.createWorker("chi_tra+eng",1);await worker.setParameters({tessedit_pageseg_mode:"7"})}
