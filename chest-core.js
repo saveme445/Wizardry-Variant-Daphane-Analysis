@@ -1,7 +1,7 @@
 /* Daphne chest recorder. No timers for farming efficiency in this milestone. */
 (function(root){
 "use strict";
-const VERSION="0.5.4-alpha", WIDTH=310, HEIGHT=23, LINE_W=300, LINE_H=10;
+const VERSION="0.5.5-alpha", WIDTH=310, HEIGHT=23, LINE_W=300, LINE_H=10;
 const PREFIX="000000055cb403371a4037f8e4003f1a6083f18c087d88c08118a4083388c180008800";
 const RAW=[
 ["白堊的爪牙",45,112,76,"000000000000000000000000000055cb4030c07c2403806000000000371a4031887c75970080004618067f8e400318a65d960c8000c018043f1a608308bc59960da1e0c808043f18c083183857960180c0ce00047d88c083083051168381e2c60004118a408318345136c68000c200003388c18318325326418000d008040008800000000200000000000000"],
@@ -85,12 +85,29 @@ class Tracker{
  const firstComplete=m.status!=="candidate";m.status="candidate";m.provisional=null;
  const old=m.best,compatible=old?.snapshot&&likeness(old.mask,o.mask)>=.90&&Math.abs(old.width-o.width)<=2;
  if(firstComplete||!old?.snapshot||!compatible){const snapshot=typeof o.snapshot==="function"?o.snapshot():o.snapshot;if(snapshot)m.best={mask:o.mask,width:o.width,snapshot,snapshots:[snapshot],lastAt:at}}
- else if(at>old.lastAt&&(old.snapshots?.length||0)<2){const snapshot=typeof o.snapshot==="function"?o.snapshot():o.snapshot;if(snapshot){old.snapshots=(old.snapshots||[old.snapshot]).concat(snapshot);old.lastAt=at}}
+ else if(at>old.lastAt&&(old.snapshots?.length||0)<4){const snapshot=typeof o.snapshot==="function"?o.snapshot():o.snapshot;if(snapshot){old.snapshots=(old.snapshots||[old.snapshot]).concat(snapshot);old.lastAt=at}}
  }else if(m.status==="partial"&&(!m.best||o.width>=m.best.width))m.best={mask:o.mask,width:o.width,snapshot:null};
  }
- resolve(id,text,confidence,secondText="",secondConfidence=0){const m=this.events.flatMap(e=>e.messages).find(x=>x.id===id);if(!m||m.status!=="ocr_pending")return;const v=parseReward(text,true);m.raw=String(text||"").slice(0,250);const second=parseReward(secondText,true);if(v&&second&&v.name===second.name&&v.qty===second.qty&&confidence>=80&&secondConfidence>=80){m.value={...v,confidence:Math.round(Math.min(confidence,secondConfidence))};m.status="recorded";this.onLog("reward_recorded","ocr")}else{m.status="unread";m.value=v?{...v,confidence:Math.round(confidence)}:null;this.onLog("reward_unread","ocr")}this.emit()}
+ resolve(id,text,confidence,secondText="",secondConfidence=0){return this.resolveAttempts(id,[{text,conf:confidence,frame:0},{text:secondText,conf:secondConfidence,frame:1}])}
+ resolveAttempts(id,attempts){const m=this.events.flatMap(e=>e.messages).find(x=>x.id===id);if(!m||m.status!=="ocr_pending")return;
+  m.ocrAttempts=attempts.slice(0,8).map(a=>({text:String(a.text||"").slice(0,250),nameRaw:String(a.nameRaw||"").slice(0,150),qtyRaw:String(a.qtyRaw||"").slice(0,40),conf:Math.max(0,Math.min(100,Number(a.conf)||0)),frame:Number.isInteger(a.frame)?a.frame:-1,valid:a.valid!==false,variant:String(a.variant||"").slice(0,30)}));
+  const decision=ocrDecision(m.ocrAttempts);m.raw=m.ocrAttempts[0]?.text||"";m.ocrDecision=decision.reason;
+  if(decision.value){m.value={...decision.value};m.status="recorded";this.onLog("reward_recorded","ocr")}
+  else{m.status="unread";m.value=null;m.reviewCandidates=decision.candidates;this.onLog("reward_unread","ocr")}
+  this.emit()
+ }
  stop(at=this.lastAt){this.close(at,"stop")}
  nextRun(run,map){this.stop();this.run=run;this.map=map;this.mapSource=map==="未確認地圖"?"unknown":"manual";this.trapAt=-Infinity;this.trapOn=false;this.lastReward=-Infinity}
+}
+// No item-name allowlist. Votes are on exact normalized name + quantity,
+ // never on nearest string or similarity to a known item.
+function ocrDecision(attempts){
+ const groups=new Map(),observed=new Set();for(const a of attempts){const v=parseReward(a.text,true);if(!v||a.valid===false||!Number.isInteger(a.frame)||a.frame<0)continue;const k=key(v);observed.add(k);if(!groups.has(k))groups.set(k,{...v,frames:new Map(),strong:new Set()});const g=groups.get(k),conf=Math.max(0,Math.min(100,Number(a.conf)||0));g.frames.set(a.frame,Math.max(conf,g.frames.get(a.frame)||0));if(conf>=80)g.strong.add(a.frame)}
+ const candidates=Array.from(groups.values(),g=>({name:g.name,qty:g.qty,frames:g.frames.size,strongFrames:g.strong.size,confidence:Math.max(...g.frames.values())})).sort((a,b)=>b.strongFrames-a.strongFrames||b.frames-a.frames||b.confidence-a.confidence);
+ const eligible=Array.from(groups.values()).filter(g=>g.strong.size>=2);
+ // Conflicting plausible readings remain visible, not silently merged.
+ if(eligible.length===1&&observed.size===1){const g=eligible[0];return{reason:"agreement",value:{name:g.name,qty:g.qty,method:"ocr",confidence:Math.round(Math.min(...Array.from(g.strong,f=>g.frames.get(f)))),...(g.category?{category:g.category}:{})},candidates}}
+ return{reason:observed.size>1?"conflict":candidates.length?"insufficient-agreement":"no-parse",value:null,candidates}
 }
 function isCurrency(v){return v?.category==="currency"||v?.name==="金幣"}
 function pivot(events){const names=[...new Set(events.flatMap(e=>e.messages.filter(m=>m.status==="recorded"&&m.value&&!isCurrency(m.value)).map(m=>m.value.name)))];const rows=events.map(e=>{const items=Object.create(null);let unknown=0,gold=0;for(const m of e.messages){if(m.status==="recorded"&&m.value){if(isCurrency(m.value))gold+=m.value.qty;else items[m.value.name]=(items[m.value.name]||0)+m.value.qty}else unknown++}return {...e,items,unknown,gold}});const totals=Object.create(null);for(const r of rows)for(const [n,q] of Object.entries(r.items))totals[n]=(totals[n]||0)+q;return {names,rows,totals,gold:rows.reduce((n,r)=>n+r.gold,0)}}
@@ -109,5 +126,13 @@ function itemSummary(events){
  }
  return [...result.values()].map(r=>({...r,locations:[...r.locations].sort((a,b)=>a.localeCompare(b,"zh-Hant",{numeric:true}))}));
 }
-root.DaphneChest={VERSION,WIDTH,HEIGHT,LINE_W,LINE_H,decode,refs,poolRGBA,align,lineFrom,inspect,identify,bang,trapRGBA,parseReward,Tracker,pivot,likeness,samplingInterval,itemSummary};
+// Keep name and map as separate keys. Equal names aggregate exactly;
+// unknown map stays a distinct bucket, not an inferred location.
+function mapDistribution(events,spans=[],now=null){
+ const maps=new Map();const get=(map,mode)=>{map=String(map||"未確認地圖");mode=mode==="live"?"live":mode==="file"?"file":"unknown";const k=JSON.stringify([map,mode]);if(!maps.has(k))maps.set(k,{map,mode,ms:0,hasTime:false,missingTime:false,groups:0,items:0,gold:0,unread:0,byItem:new Map()});return maps.get(k)};
+ const validSpans=spans.filter(s=>s&&Number.isFinite(s.start)&&Number.isFinite(s.end??now)&&(s.end??now)>=s.start);
+ for(const s of validSpans){const r=get(s.map,s.mode);r.ms+=(s.end??now)-s.start;r.hasTime=true}
+ for(const e of events){const r=get(e.map,e.captureMode);r.groups++;if(!validSpans.some(s=>s.run===e.run&&s.map===e.map&&s.mode===e.captureMode&&Number.isFinite(e.start)&&e.start>=s.start-5&&e.start<=(s.end??now)+5))r.missingTime=true;for(const m of e.messages||[]){if(m.status!=="recorded"||!m.value){r.unread++;continue}if(isCurrency(m.value)){r.gold+=m.value.qty;continue}const {name,qty}=m.value;r.items+=qty;r.byItem.set(name,(r.byItem.get(name)||0)+qty)}}
+ return Array.from(maps.values(),r=>{const ms=r.hasTime&&!r.missingTime?r.ms:null,h=ms>0?ms/3600000:null;return{map:r.map,mode:r.mode,durationMs:ms,groups:r.groups,items:r.items,gold:r.gold,unread:r.unread,itemsPerHour:h===null?null:r.items/h,goldPerHour:h===null?null:r.gold/h,distribution:Array.from(r.byItem,([name,qty])=>({name,qty,perHour:h===null?null:qty/h})).sort((a,b)=>b.qty-a.qty||a.name.localeCompare(b.name,"zh-Hant"))}})}
+root.DaphneChest={VERSION,WIDTH,HEIGHT,LINE_W,LINE_H,decode,refs,poolRGBA,align,lineFrom,inspect,identify,bang,trapRGBA,parseReward,Tracker,pivot,likeness,samplingInterval,itemSummary,ocrDecision,mapDistribution};
 })(globalThis);
