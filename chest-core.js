@@ -1,7 +1,7 @@
 /* Daphne chest recorder. No timers for farming efficiency in this milestone. */
 (function(root){
 "use strict";
-const VERSION="0.4.3-alpha", WIDTH=310, HEIGHT=23, LINE_W=300, LINE_H=10;
+const VERSION="0.4.5-alpha", WIDTH=310, HEIGHT=23, LINE_W=300, LINE_H=10;
 const PREFIX="000000055cb403371a4037f8e4003f1a6083f18c087d88c08118a4083388c180008800";
 const RAW=[
 ["白堊的爪牙",45,112,76,"000000000000000000000000000055cb4030c07c2403806000000000371a4031887c75970080004618067f8e400318a65d960c8000c018043f1a608308bc59960da1e0c808043f18c083183857960180c0ce00047d88c083083051168381e2c60004118a408318345136c68000c200003388c18318325326418000d008040008800000000200000000000000"],
@@ -83,7 +83,7 @@ class Tracker{
  }
  }else if(m.status==="partial"&&(!m.best||o.width>=m.best.width))m.best={mask:o.mask,width:o.width,snapshot:null};
  }
- resolve(id,text,confidence){const m=this.events.flatMap(e=>e.messages).find(x=>x.id===id);if(!m||m.status!=="ocr_pending")return;const v=parseReward(text,true);m.raw=String(text||"").slice(0,250);if(v&&confidence>=45){m.value={...v,confidence:Math.round(confidence)};m.status="recorded";this.onLog("reward_recorded","ocr")}else{m.status="unread";m.value=v?{...v,confidence:Math.round(confidence)}:null;this.onLog("reward_unread","ocr")}this.emit()}
+ resolve(id,text,confidence,secondText="",secondConfidence=0){const m=this.events.flatMap(e=>e.messages).find(x=>x.id===id);if(!m||m.status!=="ocr_pending")return;const v=parseReward(text,true);m.raw=String(text||"").slice(0,250);const second=parseReward(secondText,true);if(v&&second&&v.name===second.name&&v.qty===second.qty&&confidence>=75&&secondConfidence>=75){m.value={...v,confidence:Math.round(Math.min(confidence,secondConfidence))};m.status="recorded";this.onLog("reward_recorded","ocr")}else{m.status="unread";m.value=v?{...v,confidence:Math.round(confidence)}:null;this.onLog("reward_unread","ocr")}this.emit()}
  stop(at=this.lastAt){this.close(at,"stop")}
  nextRun(run,map){this.stop();this.run=run;this.map=map;this.trapAt=-Infinity;this.trapOn=false;this.lastReward=-Infinity}
 }
