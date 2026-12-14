@@ -1,7 +1,7 @@
 /* Daphne chest recorder. No timers for farming efficiency in this milestone. */
 (function(root){
 "use strict";
-const VERSION="0.6.0-alpha", WIDTH=310, HEIGHT=23, LINE_W=300, LINE_H=10;
+const VERSION="0.6.1-alpha", WIDTH=310, HEIGHT=23, LINE_W=300, LINE_H=10;
 const PREFIX="000000055cb403371a4037f8e4003f1a6083f18c087d88c08118a4083388c180008800";
 const RAW=[
 ["白堊的爪牙",45,112,76,"000000000000000000000000000055cb4030c07c2403806000000000371a4031887c75970080004618067f8e400318a65d960c8000c018043f1a608308bc59960da1e0c808043f18c083183857960180c0ce00047d88c083083051168381e2c60004118a408318345136c68000c200003388c18318325326418000d008040008800000000200000000000000"],
@@ -89,11 +89,11 @@ class Tracker{
  }else if(m.status==="partial"&&(!m.best||o.width>=m.best.width))m.best={mask:o.mask,width:o.width,snapshot:null};
  }
  resolve(id,text,confidence,secondText="",secondConfidence=0){return this.resolveAttempts(id,[{text,conf:confidence,frame:0},{text:secondText,conf:secondConfidence,frame:1}])}
- resolveAttempts(id,attempts){const m=this.events.flatMap(e=>e.messages).find(x=>x.id===id);if(!m||m.status!=="ocr_pending")return;
+ resolveAttempts(id,attempts,evidenceFactory=null){const m=this.events.flatMap(e=>e.messages).find(x=>x.id===id);if(!m||m.status!=="ocr_pending")return;
   m.ocrAttempts=attempts.slice(0,8).map(a=>({text:String(a.text||"").slice(0,250),nameRaw:String(a.nameRaw||"").slice(0,150),qtyRaw:String(a.qtyRaw||"").slice(0,40),conf:Math.max(0,Math.min(100,Number(a.conf)||0)),frame:Number.isInteger(a.frame)?a.frame:-1,valid:a.valid!==false,variant:String(a.variant||"").slice(0,30)}));
   const decision=ocrDecision(m.ocrAttempts);m.raw=m.ocrAttempts[0]?.text||"";m.ocrDecision=decision.reason;
   if(decision.value){m.value={...decision.value};m.status="recorded";this.onLog("reward_recorded","ocr")}
-  else{m.status="unread";m.value=null;m.reviewCandidates=decision.candidates;this.onLog("reward_unread","ocr")}
+  else{m.status="unread";m.value=null;m.reviewCandidates=decision.candidates;try{const evidence=typeof evidenceFactory==="function"?evidenceFactory():null;if(Array.isArray(evidence)&&evidence.length)m.ocrEvidence=evidence.slice(0,2)}catch{}this.onLog("reward_unread","ocr")}
   this.emit()
  }
  stop(at=this.lastAt){this.close(at,"stop")}
