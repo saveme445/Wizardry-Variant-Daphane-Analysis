@@ -19,14 +19,19 @@ function scheduleUpdate(){
 }
 function flushUpdate(){if(updateTimer!==null){clearTimeout(updateTimer);updateTimer=null}persist();render()}
 let recordDirectory=null,recordSaving=false,workspaceId=crypto.randomUUID(),reportStartIndex=0,reportBaseline={},reportCapture=false;
-const CONSENT="daphne-auto-report-consent-v1";
+const CONSENT="daphne-auto-report-consent-v1",INTERVAL="daphne-auto-report-interval-v1";
+let reportTimer=null;
+function reportPeriod(){const n=Number($("reportInterval").value);return [10,60,180].includes(n)?n:180}
+function resetReportTimer(){if(reportTimer!==null)clearInterval(reportTimer);reportTimer=setInterval(()=>{if($("autoReport").checked&&(reportCapture||reporter.session)){stageReport();reporter.flush()}},reportPeriod()*1000)}
+try{const n=localStorage.getItem(INTERVAL);if(["10","60","180"].includes(n))$("reportInterval").value=n}catch{}
+$("reportInterval").onchange=()=>{try{localStorage.setItem(INTERVAL,String(reportPeriod()))}catch{}resetReportTimer()};
 const reportStorage={getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStorage.setItem(k,v),removeItem:k=>localStorage.removeItem(k),key:i=>localStorage.key(i),get length(){return localStorage.length}};
 const reporter=new DaphneReporter.Reporter({storage:reportStorage,endpoint:globalThis.DAPHNE_REPORT_URL||"",uuid:()=>crypto.randomUUID(),fetcher:(url,body)=>fetch(url,{method:"POST",headers:{"Content-Type":"text/plain;charset=UTF-8"},body,credentials:"omit",cache:"no-store",redirect:"error",keepalive:true}),beacon:(url,body)=>navigator.sendBeacon?.(url,body),onStatus:s=>{$("reportStatus").textContent=s}});
 try{$("autoReport").checked=localStorage.getItem(CONSENT)==="yes"}catch{}
 function consentStatus(){if(!$("autoReport").checked){$("reportStatus").textContent="未啟用自動回報；不會傳送遊戲資料。";return}if(!reporter.endpoint)$("reportStatus").textContent="接收 API 尚未啟用；同意的文字回報會在本機暫存。";else $("reportStatus").textContent="開始擷取時自動回報。"}
 $("autoReport").onchange=()=>{try{localStorage.setItem(CONSENT,$("autoReport").checked?"yes":"no")}catch{}if(!$("autoReport").checked){reportCapture=false;reporter.purge()}else{consentStatus();if(mode==="live"){beginAutoReport();reporter.flush()}}};
 window.addEventListener("storage",e=>{if(e.key!==CONSENT)return;$("autoReport").checked=e.newValue==="yes";if(!$("autoReport").checked){reportCapture=false;reporter.purge()}else consentStatus()});
-function beginAutoReport(){if(!$("autoReport").checked)return;reportStartIndex=tracker.events.length;reportBaseline={...pageCounts};reportCapture=true;reporter.start();stageReport();reporter.flush()}
+function beginAutoReport(){if(!$("autoReport").checked)return;reportStartIndex=tracker.events.length;reportBaseline={...pageCounts};reportCapture=true;reporter.start();stageReport();reporter.flush();resetReportTimer()}
 function stageReport(){if(!reportCapture||!$("autoReport").checked)return;const live=tracker.events.slice(reportStartIndex).filter(e=>e.captureMode==="live"),p=C.pivot(live);const items=C.itemSummary(live).map(x=>({name:x.name,qty:x.qty,locations:x.locations}));const counts={chests:p.rows.length,items:Object.values(p.totals).reduce((a,b)=>a+b,0),unread:p.rows.reduce((a,b)=>a+b.unknown,0)};const diagnostics=Object.fromEntries(Object.entries(pageCounts).map(([k,v])=>[k,v-(reportBaseline[k]||0)]).filter(([k,v])=>v>0&&/^[a-z_]{1,40}$/.test(k)));reporter.stage({version:build,counts,items,diagnostics})}
 function finishAutoReport(){if(!reportCapture)return;stageReport();reporter.flush();if(!busy&&!queue.length)reportCapture=false}
 function exitReport(){if(!$("autoReport").checked)return;stageReport();reporter.exit()}
@@ -192,4 +197,4 @@ window.addEventListener("error",()=>diag("js_error",""));window.addEventListener
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"){if(mode)summary();exitReport()}});
 window.addEventListener("pagehide",exitReport);
 window.addEventListener("beforeunload",e=>{if(recorder.job||recordSaving||tracker.events.length){e.preventDefault();e.returnValue=""}});
-setInterval(pump,50);setInterval(()=>{if(mode)summary()},15000);setInterval(()=>{if($("autoReport").checked){if(reportCapture)stageReport();if(reportCapture||reporter.session)reporter.flush()}},60000);diag("page_loaded","");refreshArchives();render();
+setInterval(pump,50);setInterval(()=>{if(mode)summary()},15000);resetReportTimer();diag("page_loaded","");refreshArchives();render();
