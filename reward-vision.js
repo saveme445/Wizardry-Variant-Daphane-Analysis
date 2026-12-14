@@ -63,5 +63,16 @@ function inspect(a){
  if(name){const v=best.implicit?{qty:1,s:1}:quantity(a,best.q,y,best.d);if(v)return{...base,kind:"known",parts,known:{name:name.k,qty:v.qty,method:"game-template",confidence:Math.round(100*Math.min(s,name.s,best.score,v.s))}}}
  return{...base,kind:"complete",parts,nameHint:name?.k||null};
 }
-root.DaphneRewardVision={W,H,inspect,align,ncc,model,nameMatch,localChar,goldGrammar};
+// The game wraps the second full-width exclamation mark to the next line.
+// Only promote a pre-existing high-confidence review candidate with visual evidence.
+function confirmWrapped(o,nextLine){
+ if(!o?.reviewOnly||!o.candidateKnown||!nextLine||nextLine.length!==W*H)return o;
+ let best=-1,bx=0,by=0;
+ for(let dx=4;dx<=6;dx++)for(let dy=-2;dy<=2;dy++){const x=o.x+dx,y=o.y+dy,s=ncc(nextLine,model.bang,x,y);if(s>best){best=s;bx=x;by=y}}
+ if(best<.92)return o;
+ let peak=0,extra=0;for(let j=by;j<by+20;j++){for(let i=bx;i<bx+10;i++)peak=Math.max(peak,nextLine[j*W+i]);for(let i=bx+15;i<Math.min(W,bx+320);i++)if(nextLine[j*W+i]>125)extra++}
+ if(peak<150||extra>4)return o;
+ return{...o,kind:"known",reviewOnly:false,known:{...o.candidateKnown,confidence:Math.min(o.candidateKnown.confidence,Math.round(best*100)),wrapped:true},candidateKnown:null};
+}
+root.DaphneRewardVision={confirmWrapped,W,H,inspect,align,ncc,model,nameMatch,localChar,goldGrammar};
 })(globalThis);
