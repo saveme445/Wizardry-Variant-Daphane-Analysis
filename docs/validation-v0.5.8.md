@@ -1,0 +1,14 @@
+# v0.5.8-alpha — open-vocabulary validation
+
+## Changes
+Unknown long rewards can now be segmented from punctuation geometry alone. The second-line isolated exclamation mark must be confirmed; the resulting name/quantity crop is routed to OCR, not marked as a recognized known name. Existing templates and thresholds are unchanged. Added an opt-in, independent browser OCR lab (PP-OCRv5 through PaddleOCR.js 0.4.2, or Tesseract.js 6.0.1). It does not import name templates or change live data; it takes local JSON containing labeled PNG crops. Raw images and answers remain local in the application code; SDK/model downloads require network access. No automatic upload. Browser model initialization and Edge performance remain unverified.
+
+## Existing video regression
+All three original recordings rescanned at 15 fps, 4063 + 3988 + 7294 = 15345 frames. Four sampling modes have identical results to v0.5.7: 6/6, 12/12, 22/22, 418 items and 2669 gold, no extra/unread records in offline template regression. Local equivalent runner with repository-matched recognizer and tracker observation logic, not full browser pipeline. Unknown wrapped geometry holdout: remove the light-armor long-name template, 2 of 29 sampled wrap-region frames yield structurally verified complete crop, both reject blank/extra-text next-line controls. This tests localization only, not transcription or live OCR acceptance.
+
+## Open-vocabulary experiments
+Native Tesseract, 11 names x 2 frames: raw-line PSM13 2/22, top-hat background suppression 0/22, stretch 0/22, added glyph spacing 0/22. Six locally installed generic CJK font families/weights compared by normalized glyph correlation: 132/190 glyphs correct (69.5%), 1/22 complete names. Neither is promoted to production.
+New fixed private benchmark: 40 annotated events, two distinct source frames per event, 80 images, 620x72 two-line ROI. The template detector only locates complete-message frames; no name template or expected labels are supplied to OCR. Native Tesseract chi_tra+eng PSM6, inverted grayscale 3x with border: 1/80 exact name+quantity, 0/40 events with both frames exact, 8/40 events with matching but incorrect parsed results (no confidence threshold in this experimental metric), 32 unresolved. Not browser Tesseract.js or live tracker accuracy. All three source SHA-256 hashes match existing fixtures. Benchmark set derived from prior development videos, not independent new recordings; third video covers only first ~486 seconds. No claim of 95% open-vocabulary accuracy.
+
+## Limitations
+Local environment cannot resolve external package/model hosts; PaddleOCR not run. New lab source parsing, malformed currency, wrapped punctuation, reading order, dataset validation, event metrics, JS syntax, DOM and report compatibility tested. No raw footage or image dataset committed. No GitHub Actions. Existing live engine preserved except unknown wrapped segmentation.

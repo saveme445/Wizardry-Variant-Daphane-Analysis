@@ -49,6 +49,12 @@ function longReview(a,x,y,s){
  }
  }return null;
 }
+// Unknown wrapped rewards: grammar only, no name-template requirement.
+function wrappedGeometry(a,x,y){
+ const candidates=new Map();for(let n=12;n<=24;n++)for(const shift of [-1,0,1]){const q=x+170+(n-5)*19+shift,m=symbolScore(a,"times",q-15,y);if(m<SYMBOL_MIN)continue;
+ for(let d=1;d<=6;d++){const end=q+d*10+5,b=bangScore(a,end,y);if(end<365||b<.94||bangScore(a,end+19,y)>=SYMBOL_MIN)continue;const k=n+":"+d,score=Math.min(m,b),old=candidates.get(k);if(!old||score>old.score)candidates.set(k,{score,parts:{nameX:x+57,nameW:n*19,qtyX:q,qtyW:d*10,digits:d,implicit:false,y,h:20,end:end+10}})}}
+ if(candidates.size!==1)return null;return{wrapCandidate:true,parts:[...candidates.values()][0].parts,nameHint:null};
+}
 function inspect(a){
  if(a.length!==W*H)return {kind:"other",score:-1};const {x,y,s}=align(a);if(s<PREFIX_MIN)return{kind:"other",score:s};
  const base={score:s,x,y,...mask(a,x,y),vision:true};
@@ -58,7 +64,7 @@ function inspect(a){
  let best=null;
  for(let n=1;n<=24;n++){const z=symbols(a,x,y,n);if(z){const score=Math.min(z.m,z.b);if(!best||score>best.score)best={...z,score,implicit:false}}
  const b=ending(a,x+57+19*n+4,y);if(b>=SYMBOL_MIN&&(!best||b>best.score))best={n,b,score:b,implicit:true,end:x+57+19*n+33}}
- if(!best){const review=longReview(a,x,y,s);return review?{...base,kind:"complete",...review}:{...base,kind:"partial"}};
+ if(!best){const review=longReview(a,x,y,s);return review?{...base,kind:"complete",...review}:{...base,kind:"partial",...(wrappedGeometry(a,x,y)||{})}};
  const name=nameMatch(a,x+57,y,best.n),parts={nameX:x+57,nameW:best.n*19,qtyX:best.q||0,qtyW:best.implicit?0:best.d*10,digits:best.implicit?0:best.d,implicit:best.implicit,y,h:20,end:best.end};
  if(name){const v=best.implicit?{qty:1,s:1}:quantity(a,best.q,y,best.d);if(v)return{...base,kind:"known",parts,known:{name:name.k,qty:v.qty,method:"game-template",confidence:Math.round(100*Math.min(s,name.s,best.score,v.s))}}}
  return{...base,kind:"complete",parts,nameHint:name?.k||null};
@@ -66,12 +72,14 @@ function inspect(a){
 // The game wraps the second full-width exclamation mark to the next line.
 // Only promote a pre-existing high-confidence review candidate with visual evidence.
 function confirmWrapped(o,nextLine){
- if(!o?.reviewOnly||!o.candidateKnown||!nextLine||nextLine.length!==W*H)return o;
+ if(!(o?.reviewOnly&&o.candidateKnown)&&!o?.wrapCandidate)return o;
+ if(!nextLine||nextLine.length!==W*H)return o;
  let best=-1,bx=0,by=0;
  for(let dx=4;dx<=6;dx++)for(let dy=-2;dy<=2;dy++){const x=o.x+dx,y=o.y+dy,s=ncc(nextLine,model.bang,x,y);if(s>best){best=s;bx=x;by=y}}
  if(best<.92)return o;
  let peak=0,extra=0;for(let j=by;j<by+20;j++){for(let i=bx;i<bx+10;i++)peak=Math.max(peak,nextLine[j*W+i]);for(let i=bx+15;i<Math.min(W,bx+320);i++)if(nextLine[j*W+i]>125)extra++}
  if(peak<150||extra>4)return o;
+ if(o.wrapCandidate)return{...o,kind:"complete",wrapCandidate:false,wrapped:true};
  return{...o,kind:"known",reviewOnly:false,known:{...o.candidateKnown,confidence:Math.min(o.candidateKnown.confidence,Math.round(best*100)),wrapped:true},candidateKnown:null};
 }
 root.DaphneRewardVision={confirmWrapped,W,H,inspect,align,ncc,model,nameMatch,localChar,goldGrammar};
