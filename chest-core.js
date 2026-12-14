@@ -1,7 +1,7 @@
 /* Daphne chest recorder. No timers for farming efficiency in this milestone. */
 (function(root){
 "use strict";
-const VERSION="0.4.1-alpha", WIDTH=310, HEIGHT=23, LINE_W=300, LINE_H=10;
+const VERSION="0.4.2-alpha", WIDTH=310, HEIGHT=23, LINE_W=300, LINE_H=10;
 const PREFIX="000000055cb403371a4037f8e4003f1a6083f18c087d88c08118a4083388c180008800";
 const RAW=[
 ["白堊的爪牙",45,112,76,"000000000000000000000000000055cb4030c07c2403806000000000371a4031887c75970080004618067f8e400318a65d960c8000c018043f1a608308bc59960da1e0c808043f18c083183857960180c0ce00047d88c083083051168381e2c60004118a408318345136c68000c200003388c18318325326418000d008040008800000000200000000000000"],
@@ -83,5 +83,20 @@ class Tracker{
  nextRun(run,map){this.stop();this.run=run;this.map=map;this.trapAt=-Infinity;this.trapOn=false;this.lastReward=-Infinity}
 }
 function pivot(events){const names=[...new Set(events.flatMap(e=>e.messages.filter(m=>m.status==="recorded"&&m.value).map(m=>m.value.name)))];const rows=events.map(e=>{const items=Object.create(null);let unknown=0;for(const m of e.messages){if(m.status==="recorded"&&m.value)items[m.value.name]=(items[m.value.name]||0)+m.value.qty;else unknown++}return {...e,items,unknown}});const totals=Object.create(null);for(const r of rows)for(const [n,q] of Object.entries(r.items))totals[n]=(totals[n]||0)+q;return {names,rows,totals}}
-root.DaphneChest={VERSION,WIDTH,HEIGHT,LINE_W,LINE_H,decode,refs,poolRGBA,align,lineFrom,inspect,identify,bang,trapRGBA,parseReward,Tracker,pivot,likeness,samplingInterval};
+// Aggregate recognized item quantities and distinct recorded locations.
+function itemSummary(events){
+ const result=new Map();
+ for(const e of events){
+  const location=String(e.map||"未確認地圖").trim()||"未確認地圖";
+  for(const m of e.messages||[]){
+   if(m.status!=="recorded"||!m.value)continue;
+   const name=m.value.name,qty=m.value.qty;
+   if(typeof name!=="string"||!name.trim()||!Number.isSafeInteger(qty)||qty<1)continue;
+   if(!result.has(name))result.set(name,{name,qty:0,locations:new Set()});
+   const row=result.get(name);row.qty+=qty;row.locations.add(location);
+  }
+ }
+ return [...result.values()].map(r=>({...r,locations:[...r.locations].sort((a,b)=>a.localeCompare(b,"zh-Hant",{numeric:true}))}));
+}
+root.DaphneChest={VERSION,WIDTH,HEIGHT,LINE_W,LINE_H,decode,refs,poolRGBA,align,lineFrom,inspect,identify,bang,trapRGBA,parseReward,Tracker,pivot,likeness,samplingInterval,itemSummary};
 })(globalThis);
