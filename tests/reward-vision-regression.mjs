@@ -12,9 +12,9 @@ const fixtures={
 "c9eb4aa52e555247a0066548187d0865cab3dbf48c762c751a9f2dfd0a052be8":{expected:[["奈落蟲幼蟲",1],["白堊的爪牙",58],["蒼藍輝礦石",2],["白堊的雜物",2],["白堊的爪牙",63],["蒼藍礦石塊",2],["白堊的雜物",3],["奈落蟲幼蟲",1],["白堊的爪牙",61],["金幣",468],["白堊的爪牙",49],["蒼藍輝礦石",2]],groups:6,items:244,gold:468}};
 const fixture=fixtures[sha];assert.ok(fixture,"Unrecognized private fixture");
 const context=createContext({atob});
-for(const f of ["chest-core.js","reward-vision.js"])runInContext(readFileSync(new URL("../"+f,import.meta.url),"utf8"),context,{filename:f});
+for(const f of ["chest-core.js","snow-templates.js","reward-vision.js"])runInContext(readFileSync(new URL("../"+f,import.meta.url),"utf8"),context,{filename:f});
 const C=context.DaphneChest,V=context.DaphneRewardVision;
-const p=spawnSync("ffmpeg",["-hide_banner","-loglevel","error","-i",video,"-vf","fps="+fps+",crop=400:48:590:740,format=gray","-f","rawvideo","-pix_fmt","gray","-"],{maxBuffer:220*1024*1024});
+const p=spawnSync("ffmpeg",["-hide_banner","-loglevel","error","-i",video,"-vf","fps="+fps+",crop=620:48:590:740,format=gray","-f","rawvideo","-pix_fmt","gray","-"],{maxBuffer:360*1024*1024});
 if(p.status!==0)throw Error(String(p.stderr||p.error));
 const frameBytes=V.W*V.H,frames=p.stdout.length/frameBytes;
 assert.ok(Number.isInteger(frames));const observations=[];
