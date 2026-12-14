@@ -52,7 +52,7 @@ class Tracker{
  emit(){this.onChange(this.events)}
  newChest(at){const e={id:"C"+String(++this.seq).padStart(3,"0"),run:this.run,map:this.map,mapSource:this.mapSource,origin:"unknown",source:at-this.trapAt<10000?"trap-confirmed":"unverified",captureMode:this.captureMode||"unknown",start:at,end:null,status:"open",messages:[]};this.current=e;this.events.push(e);this.message=null;this.onLog("chest_open",e.source);this.emit();return e}
  newMessage(at){const m={id:"M"+String(++this.messageSeq),at,status:"partial",value:null,raw:null,best:null,provisional:null};this.message=m;this.current.messages.push(m);return m}
- finishMessage(){const m=this.message;if(!m)return;if(m.status==="partial"){m.status="unread";this.onLog("reward_unread","partial")}else if(m.status==="candidate"){m.status="ocr_pending";this.onOCR({id:m.id,at:m.at,snapshot:m.best?.snapshot,snapshots:m.best?.snapshots||[]});this.onLog("reward_queued","ocr")}m.best=null;m.provisional=null;this.message=null;this.emit()}
+ finishMessage(){const m=this.message;if(!m)return;if(m.status==="partial"||m.status==="review"){const reason=m.status;m.status="unread";this.onLog("reward_unread",reason)}else if(m.status==="candidate"){m.status="ocr_pending";this.onOCR({id:m.id,at:m.at,snapshot:m.best?.snapshot,snapshots:m.best?.snapshots||[]});this.onLog("reward_queued","ocr")}m.best=null;m.provisional=null;this.message=null;this.emit()}
  close(at,reason="gap"){if(!this.current)return;this.finishMessage();this.current.end=at;this.current.status=reason==="gap"?"observed_end":"interrupted";this.onLog("chest_close",this.current.status);this.current=null;this.pendingGap=false;this.emit()}
  observe(o,at){
  if(!Number.isFinite(at)||at<this.lastAt)return;this.lastAt=at;
@@ -64,19 +64,20 @@ class Tracker{
  this.lastReward=at;this.pendingGap=false;if(!this.current)this.newChest(at);
  let m=this.message;
  if(m){
- const same=m.value&&o.known&&key(m.value)===key(o.known);
- const changedKnown=o.known&&((m.value&&!same)||(m.provisional&&m.provisional.key!==key(o.known)));
- const changedComplete=(m.status==="recorded"||m.status==="candidate")&&o.kind!=="partial"&&!same&&likeness(m.best?.mask,o.mask)<.77;
- const reset=(m.status==="recorded"||m.status==="candidate"||m.provisional)&&o.kind==="partial"&&o.width<(m.best?.width||0)*.73;
+ const existing=m.value||m.reviewCandidate,incoming=o.known||o.candidateKnown;const same=existing&&incoming&&key(existing)===key(incoming);
+ const changedKnown=incoming&&((existing&&!same)||(m.provisional&&m.provisional.key!==key(incoming)));
+ const changedComplete=(m.status==="recorded"||m.status==="candidate"||m.status==="review")&&o.kind!=="partial"&&!same&&likeness(m.best?.mask,o.mask)<.77;
+ const reset=(m.status==="recorded"||m.status==="candidate"||m.status==="review"||m.provisional)&&o.kind==="partial"&&o.width<(m.best?.width||0)*.73;
  if(changedKnown||changedComplete||reset){this.finishMessage();m=null}
  }
  if(!m)m=this.newMessage(at);
+ if(o.reviewOnly&&o.candidateKnown){if(m.status!=="recorded"){m.status="review";m.reviewCandidate={...o.candidateKnown};m.provisional=null;m.best={mask:o.mask,width:o.width,snapshot:null};this.emit()}return}
  if(o.known){
  if(m.status!=="recorded"){
  const k=key(o.known),p=m.provisional;
  if(!p||p.key!==k||at-p.last>400){m.provisional={key:k,count:1,last:at,confidence:o.known.confidence}}
  else if(at>p.last){p.count++;p.last=at;p.confidence=Math.min(p.confidence,o.known.confidence)}
- if(m.provisional.count>=2){m.status="recorded";m.value={...o.known,confidence:m.provisional.confidence};m.provisional=null;this.onLog("reward_recorded","template");this.emit()}
+ if(m.provisional.count>=2){m.status="recorded";m.value={...o.known,confidence:m.provisional.confidence};m.reviewCandidate=null;m.provisional=null;this.onLog("reward_recorded","template");this.emit()}
  }
  m.best={mask:o.mask,width:o.width,snapshot:null};return
  }
