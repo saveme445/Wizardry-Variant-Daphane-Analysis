@@ -1,7 +1,7 @@
 /* Daphne chest recorder. No timers for farming efficiency in this milestone. */
 (function(root){
 "use strict";
-const VERSION="0.4.0-alpha", WIDTH=310, HEIGHT=23, LINE_W=300, LINE_H=10;
+const VERSION="0.4.1-alpha", WIDTH=310, HEIGHT=23, LINE_W=300, LINE_H=10;
 const PREFIX="000000055cb403371a4037f8e4003f1a6083f18c087d88c08118a4083388c180008800";
 const RAW=[
 ["白堊的爪牙",45,112,76,"000000000000000000000000000055cb4030c07c2403806000000000371a4031887c75970080004618067f8e400318a65d960c8000c018043f1a608308bc59960da1e0c808043f18c083183857960180c0ce00047d88c083083051168381e2c60004118a408318345136c68000c200003388c18318325326418000d008040008800000000200000000000000"],
@@ -26,6 +26,7 @@ function rightEdge(a){for(let x=LINE_W-1;x>=0;x--)for(let y=0;y<10;y++)if(a[y*LI
 function bang(a){const runs=[];let st=-1;for(let x=0;x<=LINE_W;x++){let on=false;if(x<LINE_W)for(let y=0;y<10;y++)on=on||!!a[y*LINE_W+x];if(on&&st<0)st=x;if(!on&&st>=0){runs.push([st,x]);st=-1}}if(runs.length<2)return false;const [p,q]=runs.slice(-2);if(p[0]<30||p[1]-p[0]>4||q[1]-q[0]>4||q[0]-p[0]<7||q[0]-p[0]>12)return false;for(const [l,r] of [p,q]){const rows=[];for(let y=0;y<10;y++)for(let x=l;x<r;x++)if(a[y*LINE_W+x]){rows.push(y);break}if(rows.length<4||rows.at(-1)-rows[0]<5)return false}return true}
 function identify(a){const scores=refs.map(r=>{const n=dice(a,LINE_W,r.bits,r.w,0,r.split),s=dice(a,LINE_W,r.bits,r.w,r.split,r.w);let extra=0;for(let y=0;y<10;y++)for(let x=r.w;x<Math.min(r.w+18,LINE_W);x++)extra+=a[y*LINE_W+x];return {...r,n,s,extra,score:n*s}}).sort((a,b)=>b.score-a.score);const b=scores[0];return b.n>=.96&&b.s>=.94&&b.extra<=2&&b.score-scores[1].score>=.06?{name:b.name,qty:b.qty,method:"template",confidence:Math.round(100*b.score)}:null}
 function inspect(a,w=WIDTH,h=HEIGHT){const p=align(a,w,h);if(p.score<.77)return {kind:"other",score:p.score};const mask=lineFrom(a,w,p.x,p.y),known=identify(mask),complete=!!known||bang(mask);return {kind:known?"known":complete?"complete":"partial",score:p.score,mask,width:rightEdge(mask),known,x:p.x,y:p.y}}
+function samplingInterval(now,boostUntil,active){return active||now<boostUntil?30:125}
 function normalizeName(s){return String(s||"").normalize("NFKC").replace(/\s+/g,"").trim()}
 function parseReward(s,visualComplete=false){
  if(!visualComplete)return null;
@@ -70,14 +71,17 @@ class Tracker{
  m.best={mask:o.mask,width:o.width,snapshot:null};return
  }
  if(o.kind==="complete"&&m.status!=="recorded"){
- m.status="candidate";
- if(!m.best||o.width>=m.best.width)m.best={mask:o.mask,width:o.width,snapshot:o.snapshot};
- }else if(m.status==="partial"&&(!m.best||o.width>=m.best.width))m.best={mask:o.mask,width:o.width,snapshot:o.snapshot};
+ const firstComplete=m.status!=="candidate";m.status="candidate";
+ if(firstComplete||!m.best||!m.best.snapshot||o.width>m.best.width+2||(o.width>=m.best.width&&likeness(m.best.mask,o.mask)<.93)){
+  const snapshot=typeof o.snapshot==="function"?o.snapshot():o.snapshot;
+  if(snapshot)m.best={mask:o.mask,width:o.width,snapshot};
+ }
+ }else if(m.status==="partial"&&(!m.best||o.width>=m.best.width))m.best={mask:o.mask,width:o.width,snapshot:null};
  }
  resolve(id,text,confidence){const m=this.events.flatMap(e=>e.messages).find(x=>x.id===id);if(!m||m.status!=="ocr_pending")return;const v=parseReward(text,true);m.raw=String(text||"").slice(0,250);if(v&&confidence>=45){m.value={...v,confidence:Math.round(confidence)};m.status="recorded";this.onLog("reward_recorded","ocr")}else{m.status="unread";m.value=v?{...v,confidence:Math.round(confidence)}:null;this.onLog("reward_unread","ocr")}this.emit()}
  stop(at=this.lastAt){this.close(at,"stop")}
  nextRun(run,map){this.stop();this.run=run;this.map=map;this.trapAt=-Infinity;this.trapOn=false;this.lastReward=-Infinity}
 }
 function pivot(events){const names=[...new Set(events.flatMap(e=>e.messages.filter(m=>m.status==="recorded"&&m.value).map(m=>m.value.name)))];const rows=events.map(e=>{const items=Object.create(null);let unknown=0;for(const m of e.messages){if(m.status==="recorded"&&m.value)items[m.value.name]=(items[m.value.name]||0)+m.value.qty;else unknown++}return {...e,items,unknown}});const totals=Object.create(null);for(const r of rows)for(const [n,q] of Object.entries(r.items))totals[n]=(totals[n]||0)+q;return {names,rows,totals}}
-root.DaphneChest={VERSION,WIDTH,HEIGHT,LINE_W,LINE_H,decode,refs,poolRGBA,align,lineFrom,inspect,identify,bang,trapRGBA,parseReward,Tracker,pivot,likeness};
+root.DaphneChest={VERSION,WIDTH,HEIGHT,LINE_W,LINE_H,decode,refs,poolRGBA,align,lineFrom,inspect,identify,bang,trapRGBA,parseReward,Tracker,pivot,likeness,samplingInterval};
 })(globalThis);
