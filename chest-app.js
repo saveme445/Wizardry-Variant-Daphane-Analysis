@@ -64,6 +64,7 @@ function snapshot(){return {schema:"daphne-chest-v045",version:build,workspaceId
 function testExport(){return {...snapshot(),validation:{schema:"daphne-live-validation-v1",exportedAt:new Date().toISOString(),browser:/Edg\//.test(navigator.userAgent)?"Edge":/Firefox\//.test(navigator.userAgent)?"Firefox":/Chrome\//.test(navigator.userAgent)?"Chrome":/Safari\//.test(navigator.userAgent)?"Safari":"Other",captures:testSessions.map(x=>({...x})),diagnosticCounts:{...pageCounts}}}}
 function downloadJSON(data,name){const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 function clearWorking(){
+ pageState.clear();
  if(reportCapture)finishAutoReport();reportCapture=false;
  if(updateTimer!==null){clearTimeout(updateTimer);updateTimer=null}
  tracker.events=[];tracker.current=null;tracker.message=null;tracker.seq=0;tracker.messageSeq=0;tracker.lastAt=0;tracker.lastReward=-Infinity;tracker.trapAt=-Infinity;tracker.trapOn=false;tracker.pendingGap=false;runNumber=1;tracker.run=runId();setMap("", "unknown");tracker.captureMode="unknown";session=null;testCapture=null;testSessions=[];routeSpans=[];activeSpan=null;recordingInfo=null;workspaceId=crypto.randomUUID();localLog=[];pageCounts=Object.create(null);$("diag").textContent="";$("heartbeat").textContent="";$("captureStatus").textContent="尚未擷取";$("captureState").textContent="";$("reportStatus").textContent="";$("runFilter").value=runId();flushUpdate();$("runFilter").value=runId();render();consentStatus()
@@ -77,11 +78,18 @@ $("archiveLoad").onclick=()=>{if(locked())return;try{const x=selectedArchive();i
 $("archiveExport").onclick=()=>{try{const x=selectedArchive();if(x)downloadJSON(x.data,"daphne-"+x.id+".json")}catch{$("archiveStatus").textContent="匯出失敗。"}};
 $("archiveDelete").onclick=()=>{if(locked())return;try{const x=selectedArchive();if(x&&confirm("刪除這一筆已保存的本機歷史？")){localStorage.setItem(ARCHIVEKEY,JSON.stringify(archives().filter(a=>a.id!==x.id)));refreshArchives()}}catch{$("archiveStatus").textContent="刪除失敗。"}};
 $("legacyExport").onclick=()=>{try{const raw=localStorage.getItem(LEGACYKEY);if(raw)downloadJSON(JSON.parse(raw),"daphne-legacy.json")}catch{$("archiveStatus").textContent="舊版資料匯出失敗；原資料未刪除。"}};
+// Pagination is presentation-only; totals and exports always use all data.
+const pageState=new Map(),PAGE_SIZE=10;
+function pageWindow(total,index,size=PAGE_SIZE){const pages=Math.max(1,Math.ceil(total/size)),page=Math.min(pages-1,Math.max(0,index));return{page,pages,start:page*size,end:Math.min(total,(page+1)*size)}}
+function pageRows(id,rows){const w=pageWindow(rows.length,pageState.get(id)||0);pageState.set(id,w.page);$(id+"Page").textContent=(w.page+1)+" / "+w.pages+" 頁｜"+rows.length+" 筆";$(id+"Prev").disabled=w.page===0;$(id+"Next").disabled=w.page===w.pages-1;return rows.slice(w.start,w.end)}
+for(const id of ["table","itemSummary","mapSummary","mapItems","messages"]){$(id+"Prev").onclick=()=>{pageState.set(id,(pageState.get(id)||0)-1);render()};$(id+"Next").onclick=()=>{pageState.set(id,(pageState.get(id)||0)+1);render()}}
 function cell(tr,v,tag="td"){const td=document.createElement(tag);td.textContent=v;tr.append(td);return td}
 function shortId(id){return String(Number(String(id).slice(1))||id)}
 function renderDistribution(rows){const t=$("mapSummary");t.replaceChildren();const head=document.createElement("tr");for(const x of ["刷裝區域","來源","擷取時間","物品/小時","金幣/小時","未確認"])cell(head,x,"th");t.append(head);
  const fmt=n=>n===null?"—":n.toLocaleString("zh-TW",{maximumFractionDigits:1});const d=$("mapItems");d.replaceChildren();const dh=document.createElement("tr");for(const x of ["刷裝區域","來源","物品","數量","每小時"])cell(dh,x,"th");d.append(dh);
- for(const r of rows){const mode=r.mode==="live"?"實機":r.mode==="file"?"影片":"未知",tr=document.createElement("tr");for(const x of [r.map,mode,r.durationMs===null?"—":fmt(r.durationMs/60000)+" 分",fmt(r.itemsPerHour),fmt(r.goldPerHour),r.unread])cell(tr,x);t.append(tr);for(const i of r.distribution){const rr=document.createElement("tr");for(const x of [r.map,mode,i.name,i.qty,fmt(i.perHour)])cell(rr,x);d.append(rr)}}}
+ const modeLabel=r=>r.mode==="live"?"實機":r.mode==="file"?"影片":"未知";
+ for(const r of pageRows("mapSummary",rows)){const tr=document.createElement("tr");for(const x of [r.map,modeLabel(r),r.durationMs===null?"—":fmt(r.durationMs/60000)+" 分",fmt(r.itemsPerHour),fmt(r.goldPerHour),r.unread])cell(tr,x);t.append(tr)}
+ const entries=rows.flatMap(r=>r.distribution.map(i=>({r,i})));for(const {r,i} of pageRows("mapItems",entries)){const rr=document.createElement("tr");for(const x of [r.map,modeLabel(r),i.name,i.qty,fmt(i.perHour)])cell(rr,x);d.append(rr)}}
 function render(){
  const selected=$("runFilter").value||runId(),runs=[...new Set([runId(),...tracker.events.map(e=>e.run)])].sort();
  $("runFilter").replaceChildren(new Option("全部旅途","all"),...runs.map(r=>new Option(shortId(r),r)));$("runFilter").value=selected==="all"||runs.includes(selected)?selected:runId();
@@ -89,7 +97,7 @@ function render(){
  $("chestCount").textContent=p.rows.length;$("itemCount").textContent=Object.values(p.totals).reduce((a,b)=>a+b,0);$("pendingCount").textContent=p.rows.reduce((a,b)=>a+b.unknown,0);$("goldCount").textContent=p.gold;
  $("runLabel").textContent="旅途 "+shortId(runId())+"｜"+tracker.map+(tracker.mapSource==="manual"?"（玩家填寫）":tracker.mapSource==="legacy-unverified"?"（舊紀錄未驗證）":"");
  const table=$("table");table.replaceChildren();const head=document.createElement("tr");for(const x of ["地圖","箱","趟","物品"])cell(head,x,"th");table.append(head);
- for(const e of p.rows){
+ for(const e of pageRows("table",p.rows)){
   const tr=document.createElement("tr");tr.title=(e.captureMode==="file"?"離線影片":e.captureMode==="live"?"實機":"未知")+"｜"+e.source+"｜"+e.status;
   for(const v of [e.map,shortId(e.id),shortId(e.run)])cell(tr,v);
   const loot=cell(tr,"");for(const [name,qty] of Object.entries(e.items)){const item=document.createElement("div");item.className="loot-line";const n=document.createElement("span"),q=document.createElement("span");n.textContent=name;q.textContent="×"+qty;item.append(n,q);loot.append(item)}
@@ -98,11 +106,11 @@ function render(){
  }
  if(!p.rows.length){const row=document.createElement("tr"),td=cell(row,"尚無寶箱紀錄");td.colSpan=4;table.append(row)}
  const sum=$("itemSummary");sum.replaceChildren();const sh=document.createElement("tr");for(const x of ["物品","數目","出現地點"])cell(sh,x,"th");sum.append(sh);
- const aggregate=C.itemSummary(es);for(const item of aggregate){const tr=document.createElement("tr");cell(tr,item.name);cell(tr,item.qty);cell(tr,item.locations.join("、"));sum.append(tr)}
+ const aggregate=C.itemSummary(es);for(const item of pageRows("itemSummary",aggregate)){const tr=document.createElement("tr");cell(tr,item.name);cell(tr,item.qty);cell(tr,item.locations.join("、"));sum.append(tr)}
  if(!aggregate.length){const tr=document.createElement("tr"),td=cell(tr,"尚無已辨識物品");td.colSpan=3;sum.append(tr)}
  const spans=routeSpans.filter(r=>$("runFilter").value==="all"||r.run===$("runFilter").value).map(r=>r===activeSpan?{...r,end:spanClock()}:r);renderDistribution(C.mapDistribution(es,spans));
  const modes=new Set(es.map(e=>e.captureMode));$("summaryScope").textContent=($("runFilter").value==="all"?"全部旅途":"旅途 "+shortId($("runFilter").value))+"｜"+aggregate.length+" 種物品｜僅已辨識數量"+(modes.has("file")?"｜包含離線影片紀錄":"");
- const list=$("messages");if($("details").open){list.replaceChildren();for(const e of [...es].reverse())for(const m of [...e.messages].reverse()){
+ const list=$("messages");if($("details").open){list.replaceChildren();for(const {e,m} of pageRows("messages",es.flatMap(e=>e.messages.map(m=>({e,m}))))){
  const row=document.createElement("div");row.className="message";const txt=document.createElement("span");txt.textContent="箱 "+shortId(e.id)+" · "+(m.status==="recorded"?m.value.name+" ×"+m.value.qty+" ["+(m.value.method==="manual"?"舊版修正":["template","game-template"].includes(m.value.method)?"跨影格模板比對":"跨影格 OCR")+"]":m.status==="ocr_pending"?"OCR 處理中":m.status==="partial"||m.status==="candidate"?"訊息顯示中":"未完整辨識"+(m.raw?"："+m.raw:""));row.append(txt);if(m.status!=="recorded"&&(m.reviewCandidates?.length||m.reviewCandidate||m.ocrAttempts?.length)){const evidence=document.createElement("small");const candidates=m.reviewCandidates||[m.reviewCandidate].filter(Boolean);evidence.textContent=[...candidates.map(x=>x.name+" ×"+x.qty),...(m.ocrAttempts||[]).map(x=>(x.nameRaw||x.text||"")+" "+(x.qtyRaw||"")+" ("+Math.round(x.conf)+"%)")].filter(Boolean).join("｜");row.append(evidence)}
  list.append(row)
  }
@@ -203,7 +211,7 @@ $("capture").onclick=async()=>{
 $("stop").onclick=()=>{diag("capture_stopped","");stop()};
 $("preview").onchange=()=>video.classList.toggle("hidden-video",!$("preview").checked);
 $("newRun").onclick=()=>{if(pending||busy||queue.length||recordSaving||tracker.current){alert("請等目前寶箱訊息結束再切換旅途。");return}const map=prompt("開始新旅途：輸入刷裝區域或行程（選填；空白代表未確認）。",tracker.map===UNKNOWN_MAP?"":tracker.map);if(map===null)return;closeSpan();tracker.nextRun("R"+String(++runNumber).padStart(3,"0"),normalizeMap(map));setMap(map,"manual");openSpan();$("runFilter").value="";diag("new_run","");persist();render();$("runFilter").value=runId();render()};
-$("runFilter").onchange=render;
+$("runFilter").onchange=()=>{pageState.clear();render()};
 $("map").onchange=()=>{const next=normalizeMap($("map").value);if(next===tracker.map)return;const existing=tracker.events.filter(e=>e.run===runId());if(existing.length){if(mode||tracker.map!==UNKNOWN_MAP||next===UNKNOWN_MAP||!confirm("將本旅途的未確認地圖補上玩家填寫的區域？不會修改其他旅途。")){$("map").value=tracker.map===UNKNOWN_MAP?"":tracker.map;alert("更換刷裝區域請使用新旅途；停止後可補填未確認地圖。");return}for(const e of existing){if(e.map===UNKNOWN_MAP){e.map=next;e.mapSource="manual"}}for(const r of routeSpans){if(r.run===runId()&&r.map===UNKNOWN_MAP){r.map=next;r.mapSource="manual"}}}else if(mode){closeSpan()}setMap(next,"manual");if(mode&&!activeSpan)openSpan();persist();render()};
 function enqueue(job){if(!job.snapshot||queue.length>=24){stats.dropped++;tracker.resolve(job.id,"",0);diag("ocr_drop","");return}queue.push(job);stats.queued++;processQueue()}
 function ocrVariant(source){const c=document.createElement("canvas");c.width=source.width;c.height=source.height;const x=c.getContext("2d",{willReadFrequently:true});x.drawImage(source,0,0);const d=x.getImageData(0,0,c.width,c.height),hist=new Uint32Array(256);for(let i=0;i<d.data.length;i+=4)hist[d.data[i]]++;let total=d.data.length/4,sum=0,left=0,weight=0,best=-1,cut=155;for(let i=0;i<256;i++)sum+=i*hist[i];for(let i=0;i<256;i++){weight+=hist[i];if(!weight||weight===total)continue;left+=i*hist[i];const diff=left/weight-(sum-left)/(total-weight),score=weight*(total-weight)*diff*diff;if(score>best){best=score;cut=i}}for(let i=0;i<d.data.length;i+=4){const p=d.data[i]<=cut?0:255;d.data[i]=d.data[i+1]=d.data[i+2]=p}x.putImageData(d,0,0);return c}
