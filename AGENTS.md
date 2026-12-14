@@ -10,4 +10,4 @@
 7. No generated AI API for capture/OCR; prefer lightweight conventional image processing and OCR. Avoid background polling promises: checking happens when a related conversation is active.
 
 ## Current priority
-Issue #3, v0.3.2-alpha: stable sampled frame delivery but exploration gating failed. Investigate ROI and UI scaling, log raw numeric template scores and actual capture dimensions (no images), independent minimap presence detection, and full-session diagnostic summary. Treat OCR confidence as confidence, not measured accuracy. Do not enable automatic public statistics while event correctness is unverified.
+User explicitly prioritizes chest recognition and automatic recording of all items, with dynamic per-chest/per-run pivot and unread preservation. v0.4.0-alpha selected-frame regression passed; live and unseen OCR pending. Defer timing, minimap, battle, resource tracking, leaderboards, and community aggregation. Check latest Issues and diagnostics before each turn; do not require repeated long tests. Only short chest-specific acceptance after substantive change. Preserve fixed entrance.
