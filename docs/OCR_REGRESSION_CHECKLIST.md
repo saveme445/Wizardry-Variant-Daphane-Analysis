@@ -1,5 +1,7 @@
 # Mandatory OCR regression audit
 
+**Ground-truth correction (2026-12-15):** use [truth revision 2](OCR_TRUTH_REVISION_2.md). User confirmed 雪兇鳥羽冠, not the original transcription 雪兜鳥羽冠. Historical results below used revision 1. Stored raw/inverted Medium results and audit counts are unchanged after relabeling, but the glyph candidate interpretation changes. Before tuning, independently verify every failing label against source images and user-confirmed text; keep a versioned correction log, never modify predictions.
+
 Apply this checklist on each future recognition-model / preprocessing / decoding revision, before promoting it to live recording. Run locally, no GitHub Actions.
 
 1. Freeze the original 80-frame/40-event fixture and ground truth; verify hashes and exact frame IDs. Report all frames and events, exact names AND quantities, wrong and unresolved separately. Never select a decoder using the true label.
